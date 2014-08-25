@@ -3,7 +3,7 @@
 ##############################################################################
 # TODO: change libgstplugin.la to something else, e.g. libmysomething.la     #
 ##############################################################################
-plugin_LTLIBRARIES = libgstplugin.la
+plugin_LTLIBRARIES = libgstqcvideodec.la
 
 ##############################################################################
 # TODO: for the next set of variables, name the prefix if you named the .la, #
@@ -14,13 +14,16 @@ plugin_LTLIBRARIES = libgstplugin.la
 ##############################################################################
 
 # sources used to compile this plug-in
-libgstplugin_la_SOURCES = gstplugin.c gstplugin.h
+libgstqcvideodec_la_SOURCES = queue.c message_queue.c gstqcvideodec.c gstqcvideodec.h
 
 # compiler and linker flags used to compile this plugin, set in configure.ac
-libgstplugin_la_CFLAGS = $(GST_CFLAGS)
-libgstplugin_la_LIBADD = $(GST_LIBS)
-libgstplugin_la_LDFLAGS = $(GST_PLUGIN_LDFLAGS)
-libgstplugin_la_LIBTOOLFLAGS = --tag=disable-static
+libgstqcvideodec_la_CFLAGS = $(GST_CFLAGS)
+libgstqcvideodec_la_LIBADD = \
+                            /home/prasanth/Configure_Install/lib/libgstvideo-1.0.la\
+                            /home/prasanth/Configure_Install/lib/libgsttag-1.0.la\
+                            $(GST_LIBS)
+libgstqcvideodec_la_LDFLAGS = $(GST_PLUGIN_LDFLAGS)
+libgstqcvideodec_la_LIBTOOLFLAGS = --tag=disable-static
 
 # headers we need but don't want installed
-noinst_HEADERS = gstplugin.h
+noinst_HEADERS = gstqcvideodec.h
