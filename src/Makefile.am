@@ -19,9 +19,8 @@ libgstqcvideodec_la_SOURCES = queue.c message_queue.c gstqcvideodec.c gstqcvideo
 # compiler and linker flags used to compile this plugin, set in configure.ac
 libgstqcvideodec_la_CFLAGS = $(GST_CFLAGS)
 libgstqcvideodec_la_LIBADD = \
-                            /home/prasanth/Configure_Install/lib/libgstvideo-1.0.la\
-                            /home/prasanth/Configure_Install/lib/libgsttag-1.0.la\
-                            $(GST_LIBS)
+			    -lgstvideo-1.0 \
+                            $(GST_LIBS) 
 libgstqcvideodec_la_LDFLAGS = $(GST_PLUGIN_LDFLAGS)
 libgstqcvideodec_la_LIBTOOLFLAGS = --tag=disable-static
 
