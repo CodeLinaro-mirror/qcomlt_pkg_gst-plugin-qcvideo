@@ -60,8 +60,6 @@
 #  include <config.h>
 #endif
 
-#include <gst/gst.h>
-
 #include "gstqcvideodec.h"
 
 GST_DEBUG_CATEGORY_STATIC (gst_qcvideodec_debug);
@@ -104,9 +102,6 @@ static void gst_qcvideodec_set_property (GObject * object, guint prop_id,
 static void gst_qcvideodec_get_property (GObject * object, guint prop_id,
     GValue * value, GParamSpec * pspec);
 
-static gboolean gst_qcvideodec_sink_event (GstPad * pad, GstObject * parent, GstEvent * event);
-static GstFlowReturn gst_qcvideodec_chain (GstPad * pad, GstObject * parent, GstBuffer * buf);
-
 static gboolean gst_qcvideodec_open (GstVideoDecoder * decoder);
 static gboolean gst_qcvideodec_start (GstVideoDecoder * decoder);
 static gboolean gst_qcvideodec_stop (GstVideoDecoder * decoder);
@@ -115,20 +110,16 @@ static gboolean gst_qcvideodec_close (GstVideoDecoder * decoder);
 static GstFlowReturn gst_qcvideodec_handle_frame (GstVideoDecoder * decoder,GstVideoCodecFrame * frame);
 static GstFlowReturn gst_qcvideodec_finish (GstVideoDecoder * decoder);
 
-static void* video_thread (Gstqcvideodec *);
-static void* async_thread (Gstqcvideodec *);
-static gboolean gst_qcvideodec_set_buffers (GstVideoDecoder * decoder);
+static void* video_thread (void *);
+static void* async_thread (void *);
+static gboolean gst_qcvideodec_set_buffers (Gstqcvideodec * decoder);
 static GstFlowReturn gst_qcvideodec_decode_buffer(Gstqcvideodec *decode_context, GstBuffer * buf,GstVideoCodecFrame * frame);
+static int ion_allocate_buffer (enum vdec_buffer buffer_dir,Gstqcvideodec *decoder_cxt);
+int free_buffer ( enum vdec_buffer buffer_dir,Gstqcvideodec *decoder_context);
 
-static pthread_mutex_t read_lock;
-static int total_frames = 0;
-static int First_frame = 1;
 int reconfig =0;
 static struct vdec_bufferpayload *temp_input_buffer = NULL;
-static int cnt = 0;
 
-FILE * outputBufferFile;
-GstVideoCodecFrame *g_frame,*g_frame1, *g_frame2,*g_frame3,*g_frame4;
 static GstFlowReturn gst_qcvideodec_finish (GstVideoDecoder * decoder)
 {
 
@@ -158,8 +149,6 @@ static gboolean gst_qcvideodec_open (GstVideoDecoder * decoder)
     g_print("\n ERROR : /dev/msm_vidc_dev Open failed ------\n");
   }
 
-  outputBufferFile = fopen ("output11.yuv","wb");
-
   /*Create Queue related data structures*/
   queue_ptr = &dec->queue_context;
   queue_ptr->commandq_size = 50;
@@ -168,11 +157,9 @@ static gboolean gst_qcvideodec_open (GstVideoDecoder * decoder)
   sem_init(&queue_ptr->sem_message,0, 0);
   sem_init(&dec->sem_synchronize,0, 0);
   sem_init(&dec->sem_input_buf_done,0, 0);
-  sem_init(&dec->sem_output_buf_done,0, 0);
 
   pthread_mutexattr_init (&init_values);
   pthread_mutex_init (&queue_ptr->mutex,&init_values);
-  pthread_mutex_init (&read_lock,&init_values);
   g_print("\n create Queues");
   queue_ptr->ptr_cmdq = (struct video_msgq*) \
                         calloc (sizeof (struct video_msgq),
@@ -221,7 +208,6 @@ static gboolean gst_qcvideodec_stop (GstVideoDecoder * decoder)
 static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCodecState * state)
 {
   struct vdec_ioctl_msg ioctl_msg = {NULL,NULL};
-  struct video_queue_context *queue_ptr = NULL;
   enum vdec_output_fromat output_format  = VDEC_YUV_FORMAT_TILE_4x2;
   Gstqcvideodec *dec = GST_QCVIDEODEC (decoder);
   GstBuffer *buffer;
@@ -229,14 +215,12 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
   struct vdec_input_frameinfo frameinfo;
   GstVideoInfo *Vinfo;
   GstCaps *caps; 
-  GstStructure *gststru;
   gchar *caps_data;
- // GstVideoCodecState *state;
+
   GstVideoFormat fmt = GST_VIDEO_FORMAT_NV12_64Z32;
-  GstVideoInfo *info;
 
   g_print("\n gst_qcvideodec_set_format Enter: ### \n");
-  info = &dec->input_state->info;
+
    /* Keep a copy of the input state */
   if (dec->input_state)
     gst_video_codec_state_unref(dec->input_state);
@@ -248,14 +232,13 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
   gst_buffer_map (buffer, &minfo, GST_MAP_READ);
   caps_data = gst_caps_to_string(caps);
   caps = gst_caps_make_writable (gst_pad_query_caps (dec->srcpad, NULL));
-  GST_VIDEO_FORMAT_INFO_NAME(Vinfo->finfo);
+
   gst_pad_set_caps (dec->srcpad, caps);
   gst_caps_unref (caps);
   g_print("\n gst_qcvideodec_set_format Enter: caps_data : %s \n",caps_data);
   g_print("\n gst_qcvideodec_set_format Enter: data_size : %d \n",minfo.size);
-  g_print("\n gst_qcvideodec_set_format Enter: format : %s \n",GST_VIDEO_FORMAT_INFO_NAME(Vinfo->finfo));
   g_print("\n gst_qcvideodec_set_format Enter: width : %d , Height : %d \n",Vinfo->width,Vinfo->height);
-  /*To-Do : as of now values are had coded..we need to get it from upper layer */
+ 
  // dec->decoder_format = VDEC_CODECTYPE_H264;
   dec->decoder_format = VDEC_CODECTYPE_MPEG4;
 
@@ -365,24 +348,21 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
   {
     g_print("\n Error in output Buffer allocation");
   }
-  g_print("\n Going to set output_state ----------------------\n");
-  g_print("\n Going to set output_state :%d , %d , %d \n", fmt,Vinfo->width,Vinfo->height);
+
   /* Create the output state */
- //  memcpy(&dec->output_state->info,&Vinfo,sizeof(GstVideoInfo));
   dec->output_state = gst_video_decoder_set_output_state (decoder, fmt,Vinfo->width,Vinfo->height,dec->input_state);
-  //dec->output_state = gst_video_decoder_set_output_state (GST_VIDEO_DECODER (dec), fmt,info->width,info->height,dec->input_state);
   gst_video_decoder_negotiate (GST_VIDEO_DECODER (dec));
 
   gst_qcvideodec_set_buffers (dec);
 /* send the header info */
-    memcpy(dec->ptr_inputbuffer [total_frames].bufferaddr,minfo.data,minfo.size); 
+    memcpy(dec->ptr_inputbuffer [0].bufferaddr,minfo.data,minfo.size); 
     g_print("\n Read  Frame from File szie = %u",minfo.size);
-    frameinfo.bufferaddr = dec->ptr_inputbuffer [total_frames].bufferaddr;
+    frameinfo.bufferaddr = dec->ptr_inputbuffer [0].bufferaddr;
     frameinfo.offset = 0;
-    frameinfo.pmem_fd = dec->ptr_inputbuffer [total_frames].pmem_fd;
-    frameinfo.pmem_offset = dec->ptr_inputbuffer [total_frames].offset;
+    frameinfo.pmem_fd = dec->ptr_inputbuffer [0].pmem_fd;
+    frameinfo.pmem_offset = dec->ptr_inputbuffer [0].offset;
     frameinfo.datalen = minfo.size;
-    frameinfo.client_data = (struct vdec_bufferpayload *)&dec->ptr_inputbuffer [total_frames];
+    frameinfo.client_data = (struct vdec_bufferpayload *)&dec->ptr_inputbuffer [0];
     /*TODO: Time stamp needs to be updated*/
     ioctl_msg.in = &frameinfo;
     ioctl_msg.out = NULL;
@@ -393,18 +373,16 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
       g_print("\n Decoder frame failed");
       return -1;
     }
- //   total_frames++;
   sem_wait(&dec->sem_input_buf_done);
   return TRUE;
 }
 
-static gboolean gst_qcvideodec_set_buffers (GstVideoDecoder * decoder)
+static gboolean gst_qcvideodec_set_buffers (Gstqcvideodec * decoder)
 {
   struct vdec_ioctl_msg ioctl_msg = {NULL,NULL};
   struct vdec_input_frameinfo frameinfo;
   struct vdec_fillbuffer_cmd fillbuffer;
   unsigned int i = 0;
-  unsigned int data_len =0;
   Gstqcvideodec *dec = GST_QCVIDEODEC (decoder);
 
   memset ((unsigned char*)&frameinfo,0,sizeof (struct vdec_input_frameinfo));
@@ -473,11 +451,9 @@ static gboolean gst_qcvideodec_close (GstVideoDecoder *decoder)
   }
   sem_destroy (&dec->queue_context.sem_message);
   sem_destroy (&dec->sem_input_buf_done);
-  sem_destroy (&dec->sem_output_buf_done);
   sem_destroy (&dec->sem_synchronize);
 
   pthread_mutex_destroy(&dec->queue_context.mutex);
-  pthread_mutex_destroy (&read_lock);
   g_print("\n all threads are closed\n");
   return TRUE;
 }
@@ -487,38 +463,14 @@ static GstFlowReturn gst_qcvideodec_handle_frame (GstVideoDecoder *decoder_cxt,G
 {
   GstFlowReturn res;
   Gstqcvideodec *dec = GST_QCVIDEODEC (decoder_cxt);
-  GST_VIDEO_DECODER_STREAM_LOCK (decoder_cxt);
-  g_print("\n main_thread gst_qcvideodec_handle_frame Enter: ### \n");
   GST_VIDEO_DECODER_STREAM_UNLOCK (decoder_cxt);
-       //     g_print("\n11 >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>\n");
-       //   g_print("\n main_thread system_frame_number : %d , %d, %d, %d \n",frame->system_frame_number,frame->decode_frame_number,frame->presentation_frame_number,frame->distance_from_sync);
-       //   g_print("\n main_thread time : %lld , %lld , %lld \n",frame->dts,frame->pts,frame->duration);
-       //   g_print("\n main_thread address : %p , %p \n",frame->input_buffer,frame->output_buffer);
-       //   g_print("\n11 >>>>>>>>>>>>>>>>>>>>>>>>>>>>> end\n");
+  g_print("\n gst_qcvideodec_handle_frame Enter with frame number : %d \n",frame->system_frame_number);
+  GST_VIDEO_DECODER_STREAM_LOCK (decoder_cxt);
 
   res = gst_qcvideodec_decode_buffer (dec, frame->input_buffer, frame);
-  g_print("\n11 returning >>>>>>>>>>>>>>>>>>>>>>>>>>>>> done\n");
   GST_VIDEO_DECODER_STREAM_UNLOCK (decoder_cxt);
  
-/*   if(frame->system_frame_number >= 3)
-      sem_wait(&dec->sem_output_buf_done);
-
-  
- // g_print("\n decode_frame_number : %d\n",g_frame1->decode_frame_number);
- // g_print("\n presentation_frame_number : %d\n",g_frame1->presentation_frame_number);
- // g_print("\n distance_from_sync : %d\n",g_frame1->distance_from_sync);
-/*  switch (res) {
-    case GST_FLOW_OK:
-      res = gst_video_decoder_finish_frame (decoder_cxt, frame);
-      break;
-    case GST_CUSTOM_FLOW_DROP:
-      res = gst_video_decoder_drop_frame (decoder_cxt, frame);
-      break;
-    default:
-      gst_video_codec_frame_unref (frame);
-      break;
-  }*/
-     sem_wait(&dec->sem_input_buf_done);
+  sem_wait(&dec->sem_input_buf_done);
   return res;
 }
 
@@ -526,61 +478,18 @@ static GstFlowReturn gst_qcvideodec_decode_buffer(Gstqcvideodec *dec, GstBuffer 
 {
   Gstqcvideodec *decode_context;
   int size;
-  int j=0;
   struct vdec_ioctl_msg ioctl_msg = {NULL,NULL};
   struct vdec_input_frameinfo frameinfo;
-  struct vdec_fillbuffer_cmd fillbuffer;
   unsigned int data_len =0;
   GstMapInfo in_map_info = GST_MAP_INFO_INIT;
-  GstFlowReturn result;
 
   decode_context = GST_QCVIDEODEC (dec);
   size = gst_buffer_get_size (buf);
   data_len = size;
-   g_print ("\nprasanth buffer count : %d and size is : %d\n",cnt,size);
- // if (filter->silent == FALSE)
- //   g_print ("I'm plugged, therefore I'm in.\n");
-  cnt++;
-
-
+ 
   gst_buffer_map(buf, &in_map_info, GST_MAP_READ);
- // memcpy(decode_context->ptr_inputbuffer [total_frames].bufferaddr,in_map_info.data,in_map_info.size);
-#if 0
-  /*push input buffers*/
-  if (total_frames < 1)//decode_context->input_buffer.mincount)
-  {
-  //  ((char*)decode_context->ptr_inputbuffer [total_frames].bufferaddr)[0]=0;
-  //  ((char*)decode_context->ptr_inputbuffer [total_frames].bufferaddr)[1]=0;
-  //  ((char*)decode_context->ptr_inputbuffer [total_frames].bufferaddr)[2]=0;
-  //  ((char*)decode_context->ptr_inputbuffer [total_frames].bufferaddr)[3]=1;
-    memcpy(decode_context->ptr_inputbuffer [total_frames].bufferaddr,in_map_info.data,in_map_info.size); 
-    g_print("\n Read  Frame from File szie = %u",size);
-    frameinfo.bufferaddr = decode_context->ptr_inputbuffer [total_frames].bufferaddr;
-    frameinfo.offset = 0;
-    frameinfo.pmem_fd = decode_context->ptr_inputbuffer [total_frames].pmem_fd;
-    frameinfo.pmem_offset = decode_context->ptr_inputbuffer [total_frames].offset;
-    frameinfo.datalen = data_len;
-    frameinfo.client_data = (struct vdec_bufferpayload *)&decode_context->ptr_inputbuffer [total_frames];
-    /*TODO: Time stamp needs to be updated*/
-    ioctl_msg.in = &frameinfo;
-    ioctl_msg.out = NULL;
-    g_print ("\n input frame Client Data  address = %p and buff add : %p",frameinfo.client_data,frameinfo.bufferaddr);
-    if (ioctl (decode_context->video_driver_fd,VDEC_IOCTL_DECODE_FRAME,
-         &ioctl_msg) < 0)
-    {
-      g_print("\n Decoder frame failed");
-      return -1;
-    }
-  }
-  else
-#endif
-  {
-   //      ((char *)temp_input_buffer->bufferaddr)[0]=0;
-   //      ((char *)temp_input_buffer->bufferaddr)[1]=0;
-   //      ((char *)temp_input_buffer->bufferaddr)[2]=0;
-   //      ((char *)temp_input_buffer->bufferaddr)[3]=1;
-         memcpy(temp_input_buffer->bufferaddr,in_map_info.data,in_map_info.size); 
-          frameinfo.bufferaddr = temp_input_buffer->bufferaddr;
+  memcpy(temp_input_buffer->bufferaddr,in_map_info.data,in_map_info.size); 
+  frameinfo.bufferaddr = temp_input_buffer->bufferaddr;
           frameinfo.offset = 0;
           frameinfo.pmem_fd = temp_input_buffer->pmem_fd;
           frameinfo.pmem_offset = temp_input_buffer->offset;
@@ -597,7 +506,6 @@ static GstFlowReturn gst_qcvideodec_decode_buffer(Gstqcvideodec *dec, GstBuffer 
             sem_post (&decode_context->sem_synchronize);
           }
 
-  }
   gst_buffer_unmap(buf, &in_map_info);
   return GST_FLOW_OK;
 }
@@ -701,19 +609,16 @@ int free_buffer ( enum vdec_buffer buffer_dir,Gstqcvideodec *decoder_context)
   return 1;
 }
 
-int ion_allocate_buffer (enum vdec_buffer buffer_dir,Gstqcvideodec *decoder_cxt)
+static int ion_allocate_buffer (enum vdec_buffer buffer_dir,Gstqcvideodec *decoder_cxt)
 {
   struct vdec_setbuffer_cmd setbuffers;
-  struct vdec_bufferpayload **ptemp = NULL;
   struct vdec_ioctl_msg ioctl_msg = {NULL,NULL};
-  unsigned int buffercount = 0,i=0,alignedsize=0;
-  unsigned int buffersize = 0;
-  struct ion_allocation_data *alloc_data;
+  unsigned int i=0;
   int rc = -1;
   int fd = -1;
   int pmem_fd = -1;
   unsigned char *buf_addr = NULL;
-  int ii;
+
   Gstqcvideodec *decode_context = GST_QCVIDEODEC (decoder_cxt);
 
   if ( decode_context == NULL)
@@ -905,7 +810,7 @@ int ion_allocate_buffer (enum vdec_buffer buffer_dir,Gstqcvideodec *decoder_cxt)
 int vdec_alloc_h264_mv(Gstqcvideodec *decoder_cxt)
 {
   int pmem_fd = -1,fd=-1,rc=-1;
-  int width, height, size, alignment;
+  int size, alignment;
   void *buf_addr = NULL;
   struct vdec_ioctl_msg ioctl_msg;
  // struct pmem_allocation allocation;
@@ -1009,7 +914,6 @@ int allocate_reconfig_buff(Gstqcvideodec *dec)
   struct vdec_input_frameinfo frameinfo;
   struct vdec_fillbuffer_cmd fillbuffer;
   unsigned int i = 0;
-  unsigned int data_len =0;
   Gstqcvideodec *decode_context = GST_QCVIDEODEC (dec);
 
   memset ((unsigned char*)&frameinfo,0,sizeof (struct vdec_input_frameinfo));
@@ -1070,31 +974,20 @@ int allocate_reconfig_buff(Gstqcvideodec *dec)
   return 1;
 }
 
-static void* video_thread (Gstqcvideodec *decoder_cxt)
+static void* video_thread (void *context)
 {
 //   struct Gstqcvideodec *decode_context = NULL;
    struct video_msgq *queueitem = NULL;
    struct vdec_ioctl_msg ioctl_msg = {NULL,NULL};
-   struct vdec_input_frameinfo frameinfo;
    struct vdec_fillbuffer_cmd fillbuffer;
    struct vdec_output_frameinfo *outputbuffer = NULL;
-   unsigned int data_len =0;
    struct vdec_bufferpayload *tempbuffer = NULL;
-   GstBuffer *outbuf = NULL;
-   GstMemory *memory;
-   GstMapInfo info;
-   GstFlowReturn ret = GST_FLOW_OK;
-   int leng = 0;
-   GstVideoCodecFrame out_frame;
-   GstVideoFrame vframe;
    int first_frm = 0;
-   int input_header = 0;
-   GstVideoCodecFrame *frame;
    GstMapInfo map = GST_MAP_INFO_INIT;
-   GstCaps *caps; 
-   gchar *caps_data;
-  // guint8 *ptr;
-  Gstqcvideodec *decode_context = GST_QCVIDEODEC (decoder_cxt);
+   GstFlowReturn ret = GST_FLOW_OK;
+   GstVideoDecoder *decoder_cxt = (GstVideoDecoder *)context;
+   Gstqcvideodec *decode_context = GST_QCVIDEODEC (decoder_cxt);
+   GstVideoCodecFrame *g_frame = NULL ;
 
   g_print("\n              video thread created successfully");
    if (decode_context == NULL)
@@ -1102,8 +995,6 @@ static void* video_thread (Gstqcvideodec *decoder_cxt)
      g_print("\n video thread recieved NULL context");
      return NULL;
    }
-   /*To-Do we need to give the decoded data to the down stream element */
-  // decode_context = (struct Gstqcvideodec *) context;
 
    /* Thread function which will accept commands from async thread
     * or main thread
@@ -1142,20 +1033,14 @@ static void* video_thread (Gstqcvideodec *decoder_cxt)
             break;
           }
           /*To-do read the next frame*/
-          g_print("\n          VDEC_MSG_RESP_INPUT_BUFFER_DONE Input buffer done for index : = %d", total_frames);
-          if(input_header != 0)
-          {
-            total_frames++;
-          }
-          else
-            input_header = 1;
+          g_print("\nVDEC_MSG_RESP_INPUT_BUFFER_DONE Input buffer done for index ");
  
          sem_post(&decode_context->sem_input_buf_done);
           break;
 
         case VDEC_MSG_EVT_CONFIG_CHANGED:
           reconfig =1;
-          g_print("\n             Got VDEC_MSG_EVT_CONFIG_CHANGED \n");
+          g_print("\n Got VDEC_MSG_EVT_CONFIG_CHANGED \n");
           ioctl_msg.in = &decode_context->output_buffer;
           ioctl_msg.out = NULL;
           if (ioctl(decode_context->video_driver_fd, VDEC_IOCTL_CMD_FLUSH, &ioctl_msg) < 0)
@@ -1166,9 +1051,7 @@ static void* video_thread (Gstqcvideodec *decoder_cxt)
           break;
 
         case VDEC_MSG_RESP_OUTPUT_BUFFER_DONE:
-      //    g_print("\n\n        VDEC_MSG_RESP_OUTPUT_BUFFER_DONE in video thread # 1\n");
          GST_VIDEO_DECODER_STREAM_LOCK (decoder_cxt);
-         pthread_mutex_lock(&read_lock);
          outputbuffer = (struct vdec_output_frameinfo *)\
                               queueitem->clientdata;
           if (outputbuffer == NULL || outputbuffer->bufferaddr == NULL ||
@@ -1188,7 +1071,6 @@ static void* video_thread (Gstqcvideodec *decoder_cxt)
            break;
          }
 
-       //   g_print("\n\n                   video_thread VDEC_MSG_RESP_OUTPUT_BUFFER_DONE in video thread outputbuffer->len: %d\n",outputbuffer->len);
          if (outputbuffer->len == 0)
          {
            g_print("\n                   Filled Length is zero Close decoding");
@@ -1196,18 +1078,18 @@ static void* video_thread (Gstqcvideodec *decoder_cxt)
            break;
          }
           
-          g_frame = gst_video_decoder_get_frame(decode_context,first_frm);
-          g_print("\n                    ************************************************* : %d\n",first_frm);
-
-          ret = gst_video_decoder_allocate_output_frame(decode_context,g_frame);
-          if (!gst_buffer_map (g_frame->output_buffer, &map, GST_MAP_WRITE))
-         {
-             g_print("\n             not able to mapped successfully \n");
-         } 
-         memcpy (map.data,outputbuffer->bufferaddr, map.size);
-         gst_buffer_unmap (g_frame->output_buffer, &map);
-          ret = gst_video_decoder_finish_frame(decode_context,g_frame);
-
+          g_frame = gst_video_decoder_get_frame(GST_VIDEO_DECODER(decode_context),first_frm);
+          g_print("\n VDEC_MSG_RESP_OUTPUT_BUFFER_DONE  decoded buffer count: %d\n",first_frm);
+          if(g_frame != NULL)
+          {
+            ret = gst_video_decoder_allocate_output_frame(GST_VIDEO_DECODER(decode_context),g_frame);
+            if (ret == GST_FLOW_OK && gst_buffer_map (g_frame->output_buffer, &map, GST_MAP_WRITE))
+            {
+              memcpy (map.data,outputbuffer->bufferaddr, map.size);
+              gst_buffer_unmap (g_frame->output_buffer, &map);
+              ret = gst_video_decoder_finish_frame(GST_VIDEO_DECODER(decode_context),g_frame);
+            }
+          }
          first_frm++;
          tempbuffer = (struct vdec_bufferpayload *)\
                      outputbuffer->client_data;
@@ -1227,7 +1109,6 @@ static void* video_thread (Gstqcvideodec *decoder_cxt)
            g_print("\n Decoder frame failed");
            return NULL;
          }
-         pthread_mutex_unlock(&read_lock);
          GST_VIDEO_DECODER_STREAM_UNLOCK (decoder_cxt);
          break;
 
@@ -1265,7 +1146,7 @@ static void* video_thread (Gstqcvideodec *decoder_cxt)
    }
 }
 
-static void* async_thread (Gstqcvideodec *decoder_cxt)
+static void* async_thread (void *context)
 {
  // struct video_decoder_context *decode_context = NULL;
   struct vdec_output_frameinfo *outputframe = NULL;
@@ -1273,6 +1154,7 @@ static void* async_thread (Gstqcvideodec *decoder_cxt)
   struct vdec_msginfo vdec_msg;
   struct vdec_ioctl_msg ioctl_msg = {NULL,NULL};
   int result = -1;
+  GstVideoDecoder *decoder_cxt = (GstVideoDecoder *)context;
   Gstqcvideodec *decode_context = GST_QCVIDEODEC (decoder_cxt);
 
   if (decode_context == NULL)
@@ -1419,10 +1301,7 @@ gst_qcvideodec_init (Gstqcvideodec * filter)
 {
   g_print("\nqcvideodec_init Enter ----\n");
   filter->sinkpad = gst_pad_new_from_static_template (&sink_factory, "qcsink");
-  gst_pad_set_event_function (filter->sinkpad,
-                              GST_DEBUG_FUNCPTR(gst_qcvideodec_sink_event));
-  gst_pad_set_chain_function (filter->sinkpad,
-                              GST_DEBUG_FUNCPTR(gst_qcvideodec_chain));
+
   GST_PAD_SET_PROXY_CAPS (filter->sinkpad);
   gst_element_add_pad (GST_ELEMENT (filter), filter->sinkpad);
 
@@ -1433,8 +1312,6 @@ gst_qcvideodec_init (Gstqcvideodec * filter)
   gst_element_add_pad (GST_ELEMENT (filter), filter->srcpad);
   gst_pad_set_active(filter->srcpad, TRUE);
 
-  //gst_qcvideodec_open (filter);
-  //gst_qcvideodec_set_format (filter,NULL);
    g_print("\nqcvideodec_init Exit ----\n");
   filter->silent = FALSE;
 }
@@ -1444,8 +1321,7 @@ gst_qcvideodec_set_property (GObject * object, guint prop_id,
     const GValue * value, GParamSpec * pspec)
 {
   Gstqcvideodec *filter = GST_QCVIDEODEC (object);
-  g_print("\ngst_qcvideodec_set_property +++++++++++++++++++++++++++++++++++++++++++++++++++++++++ ----\n");
-  switch (prop_id) {
+   switch (prop_id) {
     case PROP_SILENT:
       filter->silent = g_value_get_boolean (value);
       break;
@@ -1460,8 +1336,7 @@ gst_qcvideodec_get_property (GObject * object, guint prop_id,
     GValue * value, GParamSpec * pspec)
 {
   Gstqcvideodec *filter = GST_QCVIDEODEC (object);
-  g_print("\ngst_qcvideodec_get_property +++++++++++++++++++++++++++++++++++++++++++++++++++++++++ ----\n");
-  switch (prop_id) {
+   switch (prop_id) {
     case PROP_SILENT:
       g_value_set_boolean (value, filter->silent);
       break;
@@ -1469,151 +1344,6 @@ gst_qcvideodec_get_property (GObject * object, guint prop_id,
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
   }
-}
-
-/* GstElement vmethod implementations */
-
-/* this function handles sink events */
-static gboolean
-gst_qcvideodec_sink_event (GstPad * pad, GstObject * parent, GstEvent * event)
-{
-  gboolean ret;
-  Gstqcvideodec *filter;
-  int caps_len=0;
-  gint width, height;
-  const GstStructure *str;
-  gchar *fmt = NULL;
-  const GValue *framerate;
-
-  filter = GST_QCVIDEODEC (parent);
-  g_print("\ngst_qcvideodec_sink_event +++++++++++++++++++++++++++++++++++++++++++++++ event : %d----\n", event);
-  switch (GST_EVENT_TYPE (event)) {
-    case GST_EVENT_CAPS:
-    {
-      GstCaps * caps;
-
-      gst_event_parse_caps (event, &caps);
-      
-      caps_len = gst_caps_get_size(caps);
-      str = gst_caps_get_structure (caps, 0);
-      gst_structure_get_int (str, "width", &width);
-      gst_structure_get_int (str, "height", &height);
-      fmt=gst_structure_get_string(str,"format");
-      framerate = gst_structure_get_value (str, "framerate");
-       g_print("\ngst_qcvideodec_sink_event fmt : %s ",fmt);
-      g_print("\ngst_qcvideodec_sink_event +++++++++++++++++++++++++++++++++++++++++++++++++width : %d , Height : %d----\n",width,height);
-      /* do something with the caps */
-
-      /* and forward */
-      ret = gst_pad_event_default (pad, parent, event);
-      break;
-    }
-    default:
-      ret = gst_pad_event_default (pad, parent, event);
-      break;
-  }
-  
-  return ret;
-}
-
-/* chain function
- * this function does the actual processing
- */
-static GstFlowReturn
-gst_qcvideodec_chain (GstPad * pad, GstObject * parent, GstBuffer * buf)
-{
-  Gstqcvideodec *decode_context;
-  int size;
-  int j=0;
-  struct vdec_ioctl_msg ioctl_msg = {NULL,NULL};
-  struct vdec_input_frameinfo frameinfo;
-  struct vdec_fillbuffer_cmd fillbuffer;
-  unsigned int data_len =0;
-  GstMapInfo in_map_info = GST_MAP_INFO_INIT;
-
-  decode_context = GST_QCVIDEODEC (parent);
-  size = gst_buffer_get_size (buf);
-  data_len = size;
-   g_print ("\nprasanth buffer count : %d and size is : %d\n",cnt,size);
- // if (filter->silent == FALSE)
- //   g_print ("I'm plugged, therefore I'm in.\n");
-  cnt++;
-
-
-  gst_buffer_map(buf, &in_map_info, GST_MAP_READ);
- // memcpy(decode_context->ptr_inputbuffer [total_frames].bufferaddr,in_map_info.data,in_map_info.size);
-
-  /*push input buffers*/
-  if (total_frames < 1)//decode_context->input_buffer.mincount)
-  {
-  //  ((char*)decode_context->ptr_inputbuffer [total_frames].bufferaddr)[0]=0;
-  //  ((char*)decode_context->ptr_inputbuffer [total_frames].bufferaddr)[1]=0;
-  //  ((char*)decode_context->ptr_inputbuffer [total_frames].bufferaddr)[2]=0;
-  //  ((char*)decode_context->ptr_inputbuffer [total_frames].bufferaddr)[3]=1;
-    memcpy(decode_context->ptr_inputbuffer [total_frames].bufferaddr,in_map_info.data,in_map_info.size); 
-    g_print("\n Read  Frame from File szie = %u",size);
-    frameinfo.bufferaddr = decode_context->ptr_inputbuffer [total_frames].bufferaddr;
-    frameinfo.offset = 0;
-    frameinfo.pmem_fd = decode_context->ptr_inputbuffer [total_frames].pmem_fd;
-    frameinfo.pmem_offset = decode_context->ptr_inputbuffer [total_frames].offset;
-    frameinfo.datalen = data_len;
-    frameinfo.client_data = (struct vdec_bufferpayload *)&decode_context->ptr_inputbuffer [total_frames];
-    /*TODO: Time stamp needs to be updated*/
-    ioctl_msg.in = &frameinfo;
-    ioctl_msg.out = NULL;
-    g_print ("\n input frame Client Data  address = %p and buff add : %p",frameinfo.client_data,frameinfo.bufferaddr);
-    if (ioctl (decode_context->video_driver_fd,VDEC_IOCTL_DECODE_FRAME,
-         &ioctl_msg) < 0)
-    {
-      g_print("\n Decoder frame failed");
-      return -1;
-    }
-  }
-  else
-  {
-   //      ((char *)temp_input_buffer->bufferaddr)[0]=0;
-   //      ((char *)temp_input_buffer->bufferaddr)[1]=0;
-   //      ((char *)temp_input_buffer->bufferaddr)[2]=0;
-   //      ((char *)temp_input_buffer->bufferaddr)[3]=1;
-         memcpy(temp_input_buffer->bufferaddr,in_map_info.data,in_map_info.size); 
-          frameinfo.bufferaddr = temp_input_buffer->bufferaddr;
-          frameinfo.offset = 0;
-          frameinfo.pmem_fd = temp_input_buffer->pmem_fd;
-          frameinfo.pmem_offset = temp_input_buffer->offset;
-          frameinfo.datalen = data_len;
-          frameinfo.client_data = (struct vdec_bufferpayload *)\
-                       temp_input_buffer;
-
-          ioctl_msg.in = &frameinfo;
-          ioctl_msg.out = NULL;
-          if (ioctl(decode_context->video_driver_fd,VDEC_IOCTL_DECODE_FRAME,
-               &ioctl_msg) < 0)
-          {
-            g_print("\n Decoder frame failed");
-            sem_post (&decode_context->sem_synchronize);
-          }
-
-          g_print("\n %d == Input buffer done send next buffer current value \n",total_frames);
-
-  }
- // gst_buffer_unmap(buf, &in_map_info);
-
-/*  for(j=0;j<8;j++)
-  {
-   g_print("\n hex value is : 0x%x \n",((char *)frameinfo.bufferaddr)[j]);
-  }*/
-//  g_print ("\n Wait for EOS");
-  /*Wait for EOS or Error condition*/
-//  sem_wait (&decode_context->sem_synchronize);
-//  g_print ("\n Reached EOS");
- // total_frames++;
-// Should wait till get the msg from vcd driver, i.e INPUT_DONE
-  sem_wait(&decode_context->sem_input_buf_done);
-//  sem_wait (&decode_context->sem_synchronize);
-
-  return GST_FLOW_OK;
-  /* just push out the incoming buffer without touching it */
-//  return gst_pad_push (filter->srcpad, buf);
 }
 
 

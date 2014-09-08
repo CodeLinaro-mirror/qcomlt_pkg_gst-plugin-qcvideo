@@ -56,6 +56,8 @@
 #include <semaphore.h>
 #include <sys/mman.h>
 #include <fcntl.h>
+#include <stdlib.h>
+#include <unistd.h>
 
 G_BEGIN_DECLS
 
@@ -120,10 +122,8 @@ struct _Gstqcvideodec
     pthread_t                     asyncthread_id;
     sem_t                         sem_synchronize;
     sem_t                         sem_input_buf_done;
-    sem_t                         sem_output_buf_done;
   GstVideoCodecState *input_state;
   GstVideoCodecState *output_state;
-  GstVideoCodecFrame frame;
 };
 
 struct _GstqcvideodecClass 
