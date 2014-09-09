@@ -583,6 +583,7 @@ static GstFlowReturn gst_qcvideodec_decode_buffer(Gstqcvideodec *dec, GstBuffer 
           }
 
   gst_buffer_unmap(buf, &in_map_info);
+  gst_buffer_unref(buf);
   return GST_FLOW_OK;
 }
 
@@ -1163,8 +1164,9 @@ static void* video_thread (void *context)
             if (ret == GST_FLOW_OK && gst_buffer_map (g_frame->output_buffer, &map, GST_MAP_WRITE))
             {
               memcpy (map.data,outputbuffer->bufferaddr, map.size);
-              gst_buffer_unmap (g_frame->output_buffer, &map);
               ret = gst_video_decoder_finish_frame(GST_VIDEO_DECODER(decode_context),g_frame);
+              gst_buffer_unmap(g_frame->output_buffer, &map);
+              gst_buffer_unref(g_frame->output_buffer);
             }
           }
          frm_count++;
