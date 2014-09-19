@@ -1171,7 +1171,20 @@ static void* video_thread (void *context)
             ret = gst_video_decoder_allocate_output_frame(GST_VIDEO_DECODER(decode_context),g_frame);
             if (ret == GST_FLOW_OK && gst_buffer_map (g_frame->output_buffer, &map, GST_MAP_WRITE))
             {
-              memcpy (map.data,outputbuffer->bufferaddr, map.size);
+	      // copy the luma plane
+	      int y_size = GST_ROUND_UP_128(decode_context->video_resoultion.frame_width) *
+		      GST_ROUND_UP_32(decode_context->video_resoultion.frame_height);
+
+	      int c_size = GST_ROUND_UP_128(decode_context->video_resoultion.frame_width) *
+		      GST_ROUND_UP_32(decode_context->video_resoultion.frame_height/2);
+
+	      memcpy (map.data, outputbuffer->bufferaddr, GST_ROUND_UP_N(y_size, 4096));
+
+	      // copy the chroma plane
+	      memcpy (map.data + GST_ROUND_UP_N(y_size,4096),
+		      outputbuffer->bufferaddr + GST_ROUND_UP_N(y_size, 8192),
+		      GST_ROUND_UP_N(c_size, 4096));
+
               ret = gst_video_decoder_finish_frame(GST_VIDEO_DECODER(decode_context),g_frame);
               gst_buffer_unmap(g_frame->output_buffer, &map);
               gst_buffer_unref(g_frame->output_buffer);
