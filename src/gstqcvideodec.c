@@ -178,6 +178,7 @@ static gboolean gst_qcvideodec_open (GstVideoDecoder * decoder)
 
   if (dec->m_vdec_ion_devicefd < 0) {
     g_print("\nERROR: ION Device open() Failed -------- \n");
+    return FALSE;
   }
 
   dec->video_driver_fd = open ("/dev/msm_vidc_dec", \
@@ -186,6 +187,7 @@ static gboolean gst_qcvideodec_open (GstVideoDecoder * decoder)
   if (dec->video_driver_fd < 0)
   {
     g_print("\n ERROR : /dev/msm_vidc_dev Open failed ------\n");
+    return FALSE;
   }
 
   /*Create Queue related data structures*/
@@ -212,6 +214,7 @@ static gboolean gst_qcvideodec_open (GstVideoDecoder * decoder)
      queue_ptr->ptr_dataq == NULL)
   {
      g_print("\n ERROR : Not able to create Queue ------\n");
+    return FALSE;
   }
  // g_print("\n create Threads");
   /*Create two threads*/
@@ -219,6 +222,7 @@ static gboolean gst_qcvideodec_open (GstVideoDecoder * decoder)
          (pthread_create (&dec->asyncthread_id,NULL,async_thread,dec) < 0))
   {
     g_print("\n ERROR : Not able to create threads ------\n");
+    return FALSE;
   }
   
  return TRUE;
@@ -512,7 +516,7 @@ static gboolean gst_qcvideodec_close (GstVideoDecoder *decoder)
   Gstqcvideodec *dec = GST_QCVIDEODEC (decoder);
   if (dec == NULL)
   {
-    return -1;
+    return FALSE;
   }
 
   free_buffer(VDEC_BUFFER_TYPE_INPUT,dec);
