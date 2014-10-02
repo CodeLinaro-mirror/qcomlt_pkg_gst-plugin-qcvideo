@@ -1164,7 +1164,7 @@ static void* video_thread (void *context)
           //  break;
           }
           /*To-do read the next frame*/
-         g_print("\nVDEC_MSG_RESP_INPUT_BUFFER_DONE Input buffer done for index ");
+//         g_print("\nVDEC_MSG_RESP_INPUT_BUFFER_DONE Input buffer done for index ");
  
          sem_post(&decode_context->sem_input_buf_done);
         // GST_VIDEO_DECODER_STREAM_LOCK (decoder_cxt);
@@ -1212,7 +1212,7 @@ static void* video_thread (void *context)
          }
 
           g_frame = gst_video_decoder_get_frame(GST_VIDEO_DECODER(decode_context),frm_count);
-          g_print("\n VDEC_MSG_RESP_OUTPUT_BUFFER_DONE  for the buffer index : %d and len : %d\n",frm_count,outputbuffer->len);
+//          g_print("\n VDEC_MSG_RESP_OUTPUT_BUFFER_DONE  for the buffer index : %d and len : %d\n",frm_count,outputbuffer->len);
           if(g_frame != NULL)
           {
             ret = gst_video_decoder_allocate_output_frame(GST_VIDEO_DECODER(decode_context),g_frame);
