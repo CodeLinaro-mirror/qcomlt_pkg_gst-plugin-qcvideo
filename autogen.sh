@@ -8,11 +8,13 @@ autoreconf --verbose --force --install  || {
  exit 1;
 }
 
-./configure  "$@" || {
- echo 'configure failed';
- exit 1;
-}
+if [ -z "$NOCONFIGURE" ] ; then
+    ./configure  "$@" || {
+	echo 'configure failed';
+	exit 1;
+    }
 
-echo
-echo "Now type 'make' to compile this module."
-echo
+    echo
+    echo "Now type 'make' to compile this module."
+    echo
+fi
