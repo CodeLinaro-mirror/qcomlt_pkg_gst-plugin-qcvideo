@@ -169,19 +169,18 @@ static GstFlowReturn gst_qcvideodec_finish(GstVideoDecoder *decoder)
    ioctl_msg.out = NULL;
    if(Completed_frm_decode == TRUE)
    {
-    // g_print("\n\nReceived all the decoded output buffers : ");
      GST_VIDEO_DECODER_STREAM_UNLOCK (dec);
      break;
    }
    if (ioctl(dec->video_driver_fd,VDEC_IOCTL_DECODE_FRAME,&ioctl_msg) < 0)
    {
-       g_print("\n\nVDEC_IOCTL_DECODE_FRAME Failed \n");
+       GST_ERROR("\nVDEC_IOCTL_DECODE_FRAME Failed \n");
        break;
    }
    GST_VIDEO_DECODER_STREAM_UNLOCK (dec);
    sem_wait(&dec->sem_input_buf_done);
  }/* for loop */
- g_print("\n\ngst_qcvideodec_finish returned :: \n");
+ GST_DEBUG("\ngst_qcvideodec_finish returned : Exit");
  return GST_FLOW_OK;
 }
 
@@ -190,12 +189,12 @@ static gboolean gst_qcvideodec_open (GstVideoDecoder * decoder)
   pthread_mutexattr_t init_values;
   struct video_queue_context *queue_ptr = NULL;
   Gstqcvideodec *dec = GST_QCVIDEODEC (decoder);
-  // g_print("\n gst_qcvideodec_open Enter: ### \n");
+
   /* Open ion drive for memory allocations */
   dec->m_vdec_ion_devicefd = open ("/dev/ion", O_RDONLY);
 
   if (dec->m_vdec_ion_devicefd < 0) {
-    g_print("\nERROR: ION Device open() Failed -------- \n");
+    GST_ERROR("\nERROR: ION Device open() Failed -------- \n");
     return FALSE;
   }
 
@@ -204,7 +203,7 @@ static gboolean gst_qcvideodec_open (GstVideoDecoder * decoder)
 
   if (dec->video_driver_fd < 0)
   {
-    g_print("\n ERROR : /dev/msm_vidc_dev Open failed ------\n");
+    GST_ERROR("\n ERROR : /dev/msm_vidc_dev Open failed ------\n");
     return FALSE;
   }
 
@@ -219,7 +218,7 @@ static gboolean gst_qcvideodec_open (GstVideoDecoder * decoder)
 
   pthread_mutexattr_init (&init_values);
   pthread_mutex_init (&queue_ptr->mutex,&init_values);
-  //g_print("\n create Queues");
+
   queue_ptr->ptr_cmdq = (struct video_msgq*) \
                         calloc (sizeof (struct video_msgq),
                   queue_ptr->commandq_size);
@@ -231,15 +230,15 @@ static gboolean gst_qcvideodec_open (GstVideoDecoder * decoder)
   if ( queue_ptr->ptr_cmdq == NULL ||
      queue_ptr->ptr_dataq == NULL)
   {
-     g_print("\n ERROR : Not able to create Queue ------\n");
+     GST_ERROR("\n ERROR : Not able to create Queue ------\n");
     return FALSE;
   }
- // g_print("\n create Threads");
+
   /*Create two threads*/
   if ( (pthread_create (&dec->videothread_id,NULL,video_thread,dec) < 0) ||
          (pthread_create (&dec->asyncthread_id,NULL,async_thread,dec) < 0))
   {
-    g_print("\n ERROR : Not able to create threads ------\n");
+    GST_ERROR("\n ERROR : Not able to create threads ------\n");
     return FALSE;
   }
   
@@ -247,7 +246,7 @@ static gboolean gst_qcvideodec_open (GstVideoDecoder * decoder)
 }
 static gboolean gst_qcvideodec_start (GstVideoDecoder * decoder)
 {
-  // g_print("\n gst_qcvideodec_start ### \n");
+
   return TRUE;
 }
 static gboolean gst_qcvideodec_stop (GstVideoDecoder * decoder)
@@ -256,15 +255,13 @@ static gboolean gst_qcvideodec_stop (GstVideoDecoder * decoder)
   enum vdec_bufferflush flush_dir = VDEC_FLUSH_TYPE_INPUT;
   Gstqcvideodec *dec = GST_QCVIDEODEC (decoder);
 
-  //g_print("\n --------------  gst_qcvideodec_stop  --------------\n");
-
   ioctl_msg.in = &flush_dir;
   ioctl_msg.out = NULL;
 
   if (ioctl(dec->video_driver_fd,VDEC_IOCTL_CMD_FLUSH,
          &ioctl_msg) < 0)
   {
-    g_print("\n Flush input failed");
+    GST_ERROR("\n Flush input failed");
   }
   else
   {
@@ -278,23 +275,23 @@ static gboolean gst_qcvideodec_stop (GstVideoDecoder * decoder)
   if (ioctl(dec->video_driver_fd,VDEC_IOCTL_CMD_FLUSH,
          &ioctl_msg) < 0)
   {
-    g_print("\n Flush output failed");
+    GST_ERROR("\n Flush output failed");
   }
   else
   {
      sem_wait (&dec->sem_synchronize);
   }
 
- // g_print("\n --------------  I/p and O/p ION buffers FLUSHED properly  --------------");
+  GST_DEBUG("\n I/p and O/p ION buffers FLUSHED properly ");
   if (ioctl(dec->video_driver_fd,VDEC_IOCTL_CMD_STOP,
          NULL) < 0)
   {
-    g_print("\n Stop failed");
+    GST_ERROR("\n Stop failed");
   }
   else
   {
     sem_wait (&dec->sem_synchronize);
-    g_print("\n --------------  VDEC driver STOPPED successfully  --------------\n");
+    GST_DEBUG("\n VDEC driver STOPPED successfully\n");
   }
 
   if (dec->input_state) {
@@ -337,9 +334,9 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
 
   gst_pad_set_caps (dec->srcpad, caps);
   gst_caps_unref (caps);
-  g_print("\n gst_qcvideodec_set_format Enter: caps_data : %s \n",caps_data);
-  g_print("\n gst_qcvideodec_set_format Enter: data_size : %d \n",minfo.size);
-  g_print("\n gst_qcvideodec_set_format Enter: width : %d , Height : %d \n",Vinfo->width,Vinfo->height);
+  GST_DEBUG("\n gst_qcvideodec_set_format Enter: caps_data : %s \n",caps_data);
+  GST_DEBUG("\n gst_qcvideodec_set_format Enter: data_size : %d \n",minfo.size);
+  GST_DEBUG("\n gst_qcvideodec_set_format Enter: width : %d , Height : %d \n",Vinfo->width,Vinfo->height);
  
   structure = gst_caps_get_structure (state->caps, 0);
 
@@ -362,15 +359,15 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
 		  dec->decoder_format = VDEC_CODECTYPE_DIVX_6;
 		  break;
 	  default:
-		  g_print("OUCH\n");
+		  GST_ERROR("OUCH\n");
 	  }
   } else if (gst_structure_has_name(structure, "video/x-h264")) {
 	  dec->decoder_format = VDEC_CODECTYPE_H264;
   } else {
-	  g_print("OUCH\n");
+	  GST_ERROR("OUCH\n");
   }
 
-  g_print("set_format decoder_format is %d\n", dec->decoder_format);
+  GST_DEBUG("set_format decoder_format is %d\n", dec->decoder_format);
 
     /*Initialize Decoder with codec type and resolution*/
   ioctl_msg.in = &dec->decoder_format;
@@ -379,10 +376,10 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
   if (ioctl (dec->video_driver_fd,VDEC_IOCTL_SET_CODEC,
          (void*)&ioctl_msg) < 0)
   {
-    g_print("\n Set codec type failed");
-    return -1;
+    GST_ERROR("\n Set codec type failed");
+    return FALSE;
   }
-  //g_print("\n************ MPEG4 codec was seT***************************\n");
+
   /*Set the output format*/
   ioctl_msg.in = &output_format;
   ioctl_msg.out = NULL;
@@ -390,8 +387,8 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
   if (ioctl (dec->video_driver_fd,VDEC_IOCTL_SET_OUTPUT_FORMAT,
          (void*)&ioctl_msg) < 0)
   {
-    g_print("\n Set output format failed");
-    return -1;
+    GST_ERROR("\n Set output format failed");
+    return FALSE;
   }
  
   /*To-Do */
@@ -404,11 +401,10 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
   if (ioctl (dec->video_driver_fd,VDEC_IOCTL_SET_PICRES,
          (void*)&ioctl_msg) < 0)
   {
-    g_print("\n Set Resolution failed");
-    return -1;
+    GST_ERROR("\n Set Resolution failed");
+    return FALSE;
   }
 
- // g_print("\n Query Input bufffer requirements");
   /*Get the Buffer requirements for input and output ports*/
   dec->input_buffer.buffer_type = VDEC_BUFFER_TYPE_INPUT;
   ioctl_msg.in = NULL;
@@ -417,11 +413,11 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
   if (ioctl (dec->video_driver_fd,VDEC_IOCTL_GET_BUFFER_REQ,
          (void*)&ioctl_msg) < 0)
   {
-    g_print("\n Requesting for input buffer requirements failed");
-    return -1;
+    GST_ERROR("\n Requesting for input buffer requirements failed");
+    return FALSE;
   }
 
-  g_print("\n input Size=%d min count =%d actual count = %d, maxcount = %d,alignment = %d,buf_poolid= %d,meta_buffer_size=%d \n",\
+  GST_DEBUG("\n input Size=%d min count =%d actual count = %d, maxcount = %d,alignment = %d,buf_poolid= %d,meta_buffer_size=%d \n",\
               dec->input_buffer.buffer_size,\
               dec->input_buffer.mincount,\
               dec->input_buffer.actualcount,\
@@ -439,12 +435,11 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
   if (ioctl (dec->video_driver_fd,VDEC_IOCTL_SET_BUFFER_REQ,
          (void*)&ioctl_msg) < 0)
   {
-    g_print("\n Set Buffer Requirements Failed");
-    return -1;
+    GST_ERROR("\n Set Buffer Requirements Failed");
+    return FALSE;
   }
 
 
-  // g_print("\n Query output bufffer requirements");
   dec->output_buffer.buffer_type = VDEC_BUFFER_TYPE_OUTPUT;
   ioctl_msg.in = NULL;
   ioctl_msg.out = &dec->output_buffer;
@@ -452,11 +447,11 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
   if (ioctl (dec->video_driver_fd,VDEC_IOCTL_GET_BUFFER_REQ,
          (void*)&ioctl_msg) < 0)
   {
-    g_print("\n Requesting for output buffer requirements failed");
-    return -1;
+    GST_ERROR("\n Requesting for output buffer requirements failed");
+    return FALSE;
   }
 
-  g_print("\n output_buffer Size=%d min count =%d actual count = %d, maxcount = %d,alignment = %d,buf_poolid= %d,meta_buffer_size=%d\n",\
+  GST_DEBUG("\n output_buffer Size=%d min count =%d actual count = %d, maxcount = %d,alignment = %d,buf_poolid= %d,meta_buffer_size=%d\n",\
               dec->output_buffer.buffer_size,\
               dec->output_buffer.mincount,\
               dec->output_buffer.actualcount,\
@@ -470,12 +465,14 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
   if ((ion_allocate_buffer(VDEC_BUFFER_TYPE_INPUT,
                       dec)== -1))
   {
-    g_print("\n Error in input Buffer allocation");
+    GST_ERROR("\n Error in input Buffer allocation");
+    return FALSE;
   }
   if ((ion_allocate_buffer(VDEC_BUFFER_TYPE_OUTPUT,
                       dec)== -1))
   {
-    g_print("\n Error in output Buffer allocation");
+    GST_ERROR("\n Error in output Buffer allocation");
+    return FALSE;
   }
   /* Create the output state */
   dec->output_state = gst_video_decoder_set_output_state (decoder, fmt,Vinfo->width,Vinfo->height,dec->input_state);
@@ -493,12 +490,12 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
     /*TODO: Time stamp needs to be updated*/
     ioctl_msg.in = &frameinfo;
     ioctl_msg.out = NULL;
-    //g_print ("\n input frame Client Data  address = %p and buff add : %p",frameinfo.client_data,frameinfo.bufferaddr);
+    //GST_ERROR ("\n input frame Client Data  address = %p and buff add : %p",frameinfo.client_data,frameinfo.bufferaddr);
     if (ioctl (dec->video_driver_fd,VDEC_IOCTL_DECODE_FRAME,
          &ioctl_msg) < 0)
     {
-      g_print("\n Decoder frame failed");
-      return -1;
+      GST_ERROR("\n Decoder frame failed");
+      return FALSE;
     }
   sem_wait(&dec->sem_input_buf_done);
   return TRUE;
@@ -522,11 +519,11 @@ static gboolean gst_qcvideodec_set_buffers (Gstqcvideodec * decoder)
 
   if (ioctl (dec->video_driver_fd,VDEC_IOCTL_CMD_START,NULL) < 0)
   {
-    g_print("\n Start failed");
-    return -1;
+    GST_ERROR("\n Start failed");
+    return FALSE;
   }
 
-  //g_print("\n Start Issued successfully waiting for Start Done");
+  GST_DEBUG("\n Start Issued successfully waiting for Start Done");
   /*Wait for Start command response*/
     sem_wait (&dec->sem_synchronize);
 
@@ -543,19 +540,19 @@ static gboolean gst_qcvideodec_set_buffers (Gstqcvideodec * decoder)
     fillbuffer.buffer.pmem_fd =
                                dec->ptr_outputbuffer [i].pmem_fd;
     fillbuffer.client_data = (void *)&dec->ptr_respbuffer[i];
-   // g_print ("\n Client Data on output = %p and bufferaddr = %p",fillbuffer.client_data,dec->ptr_outputbuffer [i].bufferaddr);
+
     ioctl_msg.in = &fillbuffer;
     ioctl_msg.out = NULL;
 
     if (ioctl (dec->video_driver_fd,
            VDEC_IOCTL_FILL_OUTPUT_BUFFER,&ioctl_msg) < 0)
     {
-      g_print("\n Decoder frame failed");
-      return -1;
+      GST_ERROR("\n Decoder frame failed");
+      return FALSE;
     }
     i++;
   }
-  // g_print("\n output buffers set properly");
+  GST_DEBUG("\n output buffers set properly");
   return TRUE;
 }
 static gboolean gst_qcvideodec_close (GstVideoDecoder *decoder)
@@ -568,7 +565,7 @@ static gboolean gst_qcvideodec_close (GstVideoDecoder *decoder)
 
   free_buffer(VDEC_BUFFER_TYPE_INPUT,dec);
   free_buffer(VDEC_BUFFER_TYPE_OUTPUT,dec);
- // g_print("\n --------------  I/p and O/p ION freed successfully -------------- \n");
+  GST_DEBUG("\n I/p and O/p ION freed successfully \n");
 
   if (dec->queue_context.ptr_cmdq)
   {
@@ -585,7 +582,7 @@ static gboolean gst_qcvideodec_close (GstVideoDecoder *decoder)
   sem_destroy (&dec->sem_synchronize);
 
   pthread_mutex_destroy(&dec->queue_context.mutex);
-  g_print("\n ************  qcvideodec is closed and return *********** \n");
+  GST_DEBUG("\n ************  qcvideodec is closed and return *********** \n");
   return TRUE;
 }
 
@@ -595,7 +592,7 @@ static GstFlowReturn gst_qcvideodec_handle_frame (GstVideoDecoder *decoder_cxt,G
   GstFlowReturn res;
   Gstqcvideodec *dec = GST_QCVIDEODEC (decoder_cxt);
   GST_VIDEO_DECODER_STREAM_UNLOCK (decoder_cxt);
-  //g_print("\n gst_qcvideodec_handle_frame Enter with frame number : %d \n",frame->system_frame_number);
+  GST_DEBUG("\n gst_qcvideodec_handle_frame Enter with frame number : %d \n",frame->system_frame_number);
   GST_VIDEO_DECODER_STREAM_LOCK (decoder_cxt);
 
   res = gst_qcvideodec_decode_buffer (dec, frame->input_buffer, frame);
@@ -633,8 +630,9 @@ static GstFlowReturn gst_qcvideodec_decode_buffer(Gstqcvideodec *dec, GstBuffer 
           if (ioctl(decode_context->video_driver_fd,VDEC_IOCTL_DECODE_FRAME,
                &ioctl_msg) < 0)
           {
-            g_print("\n Decoder frame failed");
+            GST_ERROR("\n Decoder frame failed");
             sem_post (&decode_context->sem_synchronize);
+            return GST_FLOW_ERROR;
           }
 
   gst_buffer_unmap(buf, &in_map_info);
@@ -682,23 +680,23 @@ int free_buffer ( enum vdec_buffer buffer_dir,Gstqcvideodec *decoder_context)
     if(h264_mv_buff.pmem_fd > 0)
     {
       if(ioctl(dec->video_driver_fd, VDEC_IOCTL_FREE_H264_MV_BUFFER,NULL) < 0)
-        g_print("VDEC_IOCTL_FREE_H264_MV_BUFFER failed");
+        GST_ERROR("VDEC_IOCTL_FREE_H264_MV_BUFFER failed");
       munmap(h264_mv_buff.buffer, h264_mv_buff.size);
 
       if (close(dec->h264_mv.fd_ion_data.fd)) {
-       g_print("\n ION: close(%d) failed",
+       GST_ERROR("\n ION: close(%d) failed",
           dec->h264_mv.fd_ion_data.fd);
      }
      if(ioctl(dec->h264_mv.ion_device_fd,ION_IOC_FREE,
              &dec->h264_mv.ion_alloc_data.handle)) {
-       g_print("\n ION: free failed, dev_fd = %d, handle = 0x%p",
+       GST_ERROR("\n ION: free failed, dev_fd = %d, handle = 0x%p",
           dec->h264_mv.ion_device_fd, dec->h264_mv.ion_alloc_data.handle);
      }
      dec->h264_mv.ion_device_fd = -1;
      dec->h264_mv.ion_alloc_data.handle = NULL;
      dec->h264_mv.fd_ion_data.fd = -1;
 
-//      g_print(" Cleaning H264_MV buffer of size %d",h264_mv_buff.size);
+     GST_DEBUG(" Cleaning H264_MV buffer of size %d",h264_mv_buff.size);
       h264_mv_buff.pmem_fd = -1;
       h264_mv_buff.offset = 0;
       h264_mv_buff.size = 0;
@@ -721,7 +719,7 @@ int free_buffer ( enum vdec_buffer buffer_dir,Gstqcvideodec *decoder_context)
         if (ioctl (dec->video_driver_fd, VDEC_IOCTL_FREE_BUFFER,
 	          &ioctl_msg) < 0)
         {
-          g_print("\n Release output buffer failed in VCD");
+          GST_ERROR("\n Release output buffer failed in VCD");
         }
         munmap ( ptemp [i].bufferaddr,ptemp [i].mmaped_size);
         ptemp [i].bufferaddr = NULL;
@@ -756,7 +754,7 @@ static int ion_allocate_buffer (enum vdec_buffer buffer_dir,Gstqcvideodec *decod
 
   if ( decode_context == NULL)
   {
-    g_print ("\nallocate_buffer: context is NULL");
+    GST_ERROR ("\nallocate_buffer: context is NULL");
     return -1;
   }
 
@@ -765,17 +763,17 @@ static int ion_allocate_buffer (enum vdec_buffer buffer_dir,Gstqcvideodec *decod
     /*Check if buffers are allocated*/
     if (decode_context->ptr_inputbuffer != NULL)
     {
-      g_print ("\nallocate_buffer: decode_context->ptr_inputbuffer is set");
+      GST_ERROR ("\nallocate_buffer: decode_context->ptr_inputbuffer is set");
       return -1;
     }
-    /* g_print("\n Allocate i/p buffer Header: Cnt(%d) Sz(%d) \n",
+    /* GST_ERROR("\n Allocate i/p buffer Header: Cnt(%d) Sz(%d) \n",
                   decode_context->input_buffer.actualcount,decode_context->input_buffer.buffer_size); */
 
     decode_context->ptr_inputbuffer = (struct vdec_bufferpayload *) \
           calloc ((sizeof (struct vdec_bufferpayload)),decode_context->input_buffer.actualcount);
     if (decode_context->ptr_inputbuffer == NULL)
     {
-      g_print("\n ptr_inputbuffer allocated FAIL ---\n");
+      GST_ERROR("\n ptr_inputbuffer allocated FAIL ---\n");
       return -1;
     }
     decode_context->ip_buf_ion_info = (struct vdec_ion *) \
@@ -783,7 +781,7 @@ static int ion_allocate_buffer (enum vdec_buffer buffer_dir,Gstqcvideodec *decod
 
     if (decode_context->ip_buf_ion_info == NULL)
     {
-      g_print("\n ip_buf_ion_info allocated FAIL ---\n");
+      GST_ERROR("\n ip_buf_ion_info allocated FAIL ---\n");
       return -1;
     }
     for (i=0; i < decode_context->input_buffer.actualcount; i++)
@@ -804,16 +802,16 @@ static int ion_allocate_buffer (enum vdec_buffer buffer_dir,Gstqcvideodec *decod
 
       rc = ioctl(fd,ION_IOC_ALLOC,alloc_data);
       if (rc || !alloc_data->handle) {
-		g_print("\n ION ALLOC failed, fd = %d, rc = %d, handle = 0x%p, "
+		GST_ERROR("\n ION ALLOC failed, fd = %d, rc = %d, handle = 0x%p, "
                        "errno ", fd, rc, alloc_data->handle);
 		alloc_data->handle = NULL;
 		return -1;
       }
-      // g_print("ION memory allocated successfully \n");
+      GST_DEBUG("ION memory allocated successfully \n");
       fd_data->handle = alloc_data->handle;
       rc = ioctl(fd,ION_IOC_MAP,fd_data);
       if (rc) {
-        g_print("\n ION MAP failed, fd = %d, handle = 0x%p, errno =",
+        GST_ERROR("\n ION MAP failed, fd = %d, handle = 0x%p, errno =",
 			fd, fd_data->handle);
         fd_data->fd = -1;
         return -1;
@@ -827,7 +825,7 @@ static int ion_allocate_buffer (enum vdec_buffer buffer_dir,Gstqcvideodec *decod
       if (buf_addr == MAP_FAILED)
       {
         pmem_fd = -1;
-        g_print("\n Map Failed to allocate input buffer");
+        GST_ERROR("\n Map Failed to allocate input buffer");
         return -1;
       }
       decode_context->ptr_inputbuffer [i].bufferaddr = buf_addr;
@@ -844,19 +842,19 @@ static int ion_allocate_buffer (enum vdec_buffer buffer_dir,Gstqcvideodec *decod
       if (ioctl (decode_context->video_driver_fd,VDEC_IOCTL_SET_BUFFER,
 	         &ioctl_msg) < 0)
       {
-        g_print("\n Set Buffers Failed");
+        GST_ERROR("\n Set Buffers Failed");
         return -1;
       }
-     /* g_print("\ninput  ion_alloc: buf_addr = %p, len = %d, size = %d, \n",\
-		buf_addr,decode_context->input_buffer.buffer_size,decode_context->input_buffer.buffer_size);*/
+      GST_INFO("\ninput  ion_alloc: buf_addr = %p, len = %d, size = %d, \n",\
+		buf_addr,decode_context->input_buffer.buffer_size,decode_context->input_buffer.buffer_size);
     }/* for loop*/
-   // g_print ("\nInput buffers ion_allocate_buffer: Success");
+    GST_DEBUG ("\nInput buffers ion_allocate_buffer: Success");
   } /* VDEC_BUFFER_TYPE_INPUT  */
   if( buffer_dir == VDEC_BUFFER_TYPE_OUTPUT )
   {
-   /* g_print("\n\nAllocate o/p buffer Header: Cnt(%d) Sz(%d)",\
+    GST_INFO("\n\nAllocate o/p buffer Header: Cnt(%d) Sz(%d)",\
       decode_context->output_buffer.actualcount,\
-      decode_context->output_buffer.buffer_size);*/
+      decode_context->output_buffer.buffer_size);
 
     decode_context-> ptr_outputbuffer = (struct vdec_bufferpayload *)\
       calloc (sizeof(struct vdec_bufferpayload),
@@ -890,7 +888,7 @@ static int ion_allocate_buffer (enum vdec_buffer buffer_dir,Gstqcvideodec *decod
       rc = ioctl(fd,ION_IOC_ALLOC,alloc_data);
 
       if (rc || !alloc_data->handle) {
-        g_print("\n ION ALLOC failed, fd = %d, rc = %d, handle = 0x%p, "
+        GST_ERROR("\n ION ALLOC failed, fd = %d, rc = %d, handle = 0x%p, "
                        "errno ", fd, rc, alloc_data->handle);
         alloc_data->handle = NULL;
         return -1;
@@ -898,7 +896,7 @@ static int ion_allocate_buffer (enum vdec_buffer buffer_dir,Gstqcvideodec *decod
       fd_data->handle = alloc_data->handle;
       rc = ioctl(fd,ION_IOC_MAP,fd_data);
 	if (rc) {
-		g_print("\n ION MAP failed, fd = %d, handle = 0x%p, errno",
+		GST_ERROR("\n ION MAP failed, fd = %d, handle = 0x%p, errno",
 				fd, fd_data->handle);
         fd_data->fd = -1;
 	return -1;
@@ -912,7 +910,7 @@ static int ion_allocate_buffer (enum vdec_buffer buffer_dir,Gstqcvideodec *decod
       if (buf_addr == MAP_FAILED)
       {
         pmem_fd = -1;
-        g_print("\n Map Failed to allocate input buffer");
+        GST_ERROR("\n Map Failed to allocate input buffer");
         return -1;
       }
       decode_context->ptr_outputbuffer [i].bufferaddr = buf_addr;
@@ -929,14 +927,14 @@ static int ion_allocate_buffer (enum vdec_buffer buffer_dir,Gstqcvideodec *decod
       if (ioctl (decode_context->video_driver_fd,VDEC_IOCTL_SET_BUFFER,
 	         &ioctl_msg) < 0)
       {
-        g_print("\n Set Buffers Failed");
+        GST_ERROR("\n Set Buffers Failed");
         return -1;
       }
-     /* g_print("\noutput ion_alloc: buf_addr = %p, len = %d, size = %d, \n",\
-		buf_addr,decode_context->output_buffer.buffer_size,decode_context->output_buffer.buffer_size);*/
+      GST_INFO("\noutput ion_alloc: buf_addr = %p, len = %d, size = %d, \n",\
+		buf_addr,decode_context->output_buffer.buffer_size,decode_context->output_buffer.buffer_size);
 
     } /* for loop */
-   // g_print ("\nprasanth --------- output ion_allocate_buffer: Success");
+    GST_DEBUG ("\nprasanth --------- output ion_allocate_buffer: Success");
   } /* VDEC_BUFFER_TYPE_OUTPUT */
   return 1;
 }
@@ -964,19 +962,19 @@ int vdec_alloc_h264_mv(Gstqcvideodec *decoder_cxt)
 
   if (ioctl (decode_context->video_driver_fd,VDEC_IOCTL_GET_MV_BUFFER_SIZE, (void*)&ioctl_msg) < 0)
   {
-    g_print("\n GET_MV_BUFFER_SIZE Failed for width: %d, Height %d" ,
+    GST_ERROR("\n GET_MV_BUFFER_SIZE Failed for width: %d, Height %d" ,
       mv_buff_size.width, mv_buff_size.height);
     return -1;
   }
 
- /* g_print("\nGET_MV_BUFFER_SIZE returned: Size: %d and alignment: %d",\
-                    mv_buff_size.size, mv_buff_size.alignment);*/
+  GST_INFO("\nGET_MV_BUFFER_SIZE returned: Size: %d and alignment: %d",\
+                    mv_buff_size.size, mv_buff_size.alignment);
 
   size = mv_buff_size.size * decode_context->output_buffer.actualcount;
  // alignment = mv_buff_size.alignment;
 
- /* g_print("\nEntered vdec_alloc_h264_mv act_width: %d, act_height: %d, size: %d, alignment %d",\
-                   decode_context->video_resoultion.frame_width, decode_context->video_resoultion.frame_height,size,alignment);*/
+  GST_INFO("\nEntered vdec_alloc_h264_mv act_width: %d, act_height: %d, size: %d, alignment %d",\
+                   decode_context->video_resoultion.frame_width, decode_context->video_resoultion.frame_height,size,mv_buff_size.alignment);
 
   struct ion_allocation_data *alloc_data = &decode_context->h264_mv.ion_alloc_data;
   struct ion_fd_data *fd_data            = &decode_context->h264_mv.fd_ion_data;
@@ -987,7 +985,7 @@ int vdec_alloc_h264_mv(Gstqcvideodec *decoder_cxt)
   alloc_data->heap_mask = 0x2000000;
   rc = ioctl(fd,ION_IOC_ALLOC,alloc_data);
   if (rc || !alloc_data->handle) {
-    g_print("\n ION ALLOC failed, fd = %d, rc = %d, handle = 0x%p, "
+    GST_ERROR("\n ION ALLOC failed, fd = %d, rc = %d, handle = 0x%p, "
                        "errno ", fd, rc, alloc_data->handle);
     alloc_data->handle = NULL;
     return -1;
@@ -995,7 +993,7 @@ int vdec_alloc_h264_mv(Gstqcvideodec *decoder_cxt)
   fd_data->handle = alloc_data->handle;
   rc = ioctl(fd,ION_IOC_MAP,fd_data);
   if (rc) {
-    g_print("\n ION MAP failed, fd = %d, handle = 0x%p, errno =",
+    GST_ERROR("\n ION MAP failed, fd = %d, handle = 0x%p, errno =",
 			fd, fd_data->handle);
     fd_data->fd = -1;
     return -1;
@@ -1010,10 +1008,10 @@ int vdec_alloc_h264_mv(Gstqcvideodec *decoder_cxt)
   if (buf_addr == (void*) MAP_FAILED)
   {
     pmem_fd = -1;
-    g_print("Error returned in allocating recon buffers buf_addr: %p\n",buf_addr);
+    GST_ERROR("Error returned in allocating recon buffers buf_addr: %p\n",buf_addr);
     return -1;
   }
-  g_print("Allocated virt:%p, FD: %d of size %d count: %d", buf_addr,
+  GST_INFO("Allocated virt:%p, FD: %d of size %d count: %d", buf_addr,
                    pmem_fd, size, decode_context->output_buffer.actualcount);
 
   h264_mv.size = size;
@@ -1026,7 +1024,7 @@ int vdec_alloc_h264_mv(Gstqcvideodec *decoder_cxt)
 
   if (ioctl (decode_context->video_driver_fd,VDEC_IOCTL_SET_H264_MV_BUFFER, (void*)&ioctl_msg) < 0)
   {
-    g_print("Failed to set the H264_mv_buffers\n");
+    GST_ERROR("Failed to set the H264_mv_buffers\n");
     return -1;
   }
 
@@ -1035,7 +1033,7 @@ int vdec_alloc_h264_mv(Gstqcvideodec *decoder_cxt)
   h264_mv_buff.count = decode_context->output_buffer.actualcount;
   h264_mv_buff.offset = 0;
   h264_mv_buff.pmem_fd = pmem_fd;
-  g_print("Saving virt:%p, FD: %d of size %d count: %d", h264_mv_buff.buffer,
+  GST_INFO("Saving virt:%p, FD: %d of size %d count: %d", h264_mv_buff.buffer,
                    h264_mv_buff.pmem_fd, h264_mv_buff.size, decode_context->output_buffer.actualcount);
   return 1;
 }
@@ -1060,11 +1058,11 @@ int allocate_reconfig_buff(Gstqcvideodec *dec)
   if (ioctl (decode_context->video_driver_fd,VDEC_IOCTL_GET_BUFFER_REQ,
          (void*)&ioctl_msg) < 0)
   {
-    g_print("\n 2nd time Requesting for output buffer requirements failed");
+    GST_ERROR("\n 2nd time Requesting for output buffer requirements failed");
     return -1;
   }
 
-  g_print("\n 2nd time output_buffer Size=%d min count =%d actual count = %d, maxcount = %d,alignment = %d,buf_poolid= %d,meta_buffer_size=%d\n\n",\
+  GST_DEBUG("\n 2nd time output_buffer Size=%d min count =%d actual count = %d, maxcount = %d,alignment = %d,buf_poolid= %d,meta_buffer_size=%d\n\n",\
               decode_context->output_buffer.buffer_size,\
               decode_context->output_buffer.mincount,\
               decode_context->output_buffer.actualcount,\
@@ -1076,7 +1074,8 @@ int allocate_reconfig_buff(Gstqcvideodec *dec)
    if ((ion_allocate_buffer(VDEC_BUFFER_TYPE_OUTPUT,
                       decode_context)== -1))
    {
-     g_print("\n Error in output Buffer allocation");
+     GST_ERROR("\n Error in output Buffer allocation");
+     return -1;
    }
   i = 0;
   while (i < decode_context->output_buffer.mincount)
@@ -1090,19 +1089,18 @@ int allocate_reconfig_buff(Gstqcvideodec *dec)
     fillbuffer.buffer.pmem_fd =
                                decode_context->ptr_outputbuffer [i].pmem_fd;
     fillbuffer.client_data = (void *)&decode_context->ptr_respbuffer[i];
- //   g_print ("\n Client Data on output = %p and bufferaddr = %p",fillbuffer.client_data,decode_context->ptr_outputbuffer [i].bufferaddr);
+    GST_INFO ("\n Client Data on output = %p and bufferaddr = %p",fillbuffer.client_data,decode_context->ptr_outputbuffer [i].bufferaddr);
     ioctl_msg.in = &fillbuffer;
     ioctl_msg.out = NULL;
 
     if (ioctl (decode_context->video_driver_fd,
            VDEC_IOCTL_FILL_OUTPUT_BUFFER,&ioctl_msg) < 0)
     {
-      g_print("\n Decoder frame failed");
+      GST_ERROR("\n Decoder frame failed");
       return -1;
     }
     i++;
   }
-
 
   return 1;
 }
@@ -1124,7 +1122,7 @@ static void* video_thread (void *context)
 
    if (decode_context == NULL)
    {
-     g_print("\n video thread recieved NULL context");
+     GST_ERROR("\n video thread recieved NULL context");
      return NULL;
    }
 
@@ -1139,14 +1137,14 @@ static void* video_thread (void *context)
         switch (queueitem->cmd)
         {
         case VDEC_MSG_EVT_HW_ERROR:
-          g_print("\n FATAL ERROR ");
+          GST_ERROR("\n FATAL ERROR ");
           break;
         case VDEC_MSG_RESP_INPUT_FLUSHED:
           break;
         case VDEC_MSG_RESP_OUTPUT_FLUSHED:
           break;
         case VDEC_MSG_RESP_START_DONE:
-         // g_print("\n                   recived start done command");
+            GST_DEBUG("\n Recived start done command");
             sem_post (&decode_context->sem_synchronize);
           break;
 
@@ -1159,12 +1157,12 @@ static void* video_thread (void *context)
           temp_input_buffer = (struct vdec_bufferpayload *)queueitem->clientdata;
           if (temp_input_buffer == NULL)
           {
-            g_print("\n -------- FATAL ERROR input buffer address is bad : %p",queueitem->clientdata);
+            GST_ERROR("\n FATAL ERROR input buffer address is bad : %p",queueitem->clientdata);
             sem_post (&decode_context->sem_synchronize);
           //  break;
           }
           /*To-do read the next frame*/
-//         g_print("\nVDEC_MSG_RESP_INPUT_BUFFER_DONE Input buffer done for index ");
+          GST_INFO("\nVDEC_MSG_RESP_INPUT_BUFFER_DONE Input buffer done for index ");
  
          sem_post(&decode_context->sem_input_buf_done);
         // GST_VIDEO_DECODER_STREAM_LOCK (decoder_cxt);
@@ -1172,12 +1170,12 @@ static void* video_thread (void *context)
 
         case VDEC_MSG_EVT_CONFIG_CHANGED:
           reconfig =1;
-          g_print("\n Got VDEC_MSG_EVT_CONFIG_CHANGED \n");
+          GST_DEBUG("\n Got VDEC_MSG_EVT_CONFIG_CHANGED \n");
           ioctl_msg.in = &decode_context->output_buffer;
           ioctl_msg.out = NULL;
           if (ioctl(decode_context->video_driver_fd, VDEC_IOCTL_CMD_FLUSH, &ioctl_msg) < 0)
           {
-	    g_print("\n >>>>>>>>>>> Flush Port  Failed ");
+	    GST_ERROR("\n Flush Port  Failed ");
           }
           (void)free_buffer(VDEC_BUFFER_TYPE_OUTPUT,decode_context);
           break;
@@ -1187,16 +1185,15 @@ static void* video_thread (void *context)
          outputbuffer = (struct vdec_output_frameinfo *)\
                               queueitem->clientdata;
           if (outputbuffer == NULL || outputbuffer->bufferaddr == NULL ||
-                   outputbuffer->client_data == NULL
-           )
+                   outputbuffer->client_data == NULL )
          {
-           g_print("\n FATAL ERROR output buffer is bad");
-           g_print("\nValues outputbuffer = %p",outputbuffer);
+           GST_ERROR("\n FATAL ERROR output buffer is bad");
+           GST_ERROR("\nValues outputbuffer = %p",outputbuffer);
            if (outputbuffer != NULL)
            {
-           g_print("\nValues outputbuffer->bufferaddr = %p",\
+           GST_ERROR("\nValues outputbuffer->bufferaddr = %p",\
                        outputbuffer->bufferaddr);
-           g_print("\nValues outputbuffer->client_data = %p",\
+           GST_ERROR("\nValues outputbuffer->client_data = %p",\
                        outputbuffer->client_data);
            }
            sem_post (&decode_context->sem_synchronize);
@@ -1206,13 +1203,13 @@ static void* video_thread (void *context)
          if (outputbuffer->len == 0)
          {
            Completed_frm_decode = TRUE;
-           g_print("\n --------------  Total decoded buffers are : %d  --------------  \n",frm_count);
+           GST_DEBUG("\n --------------  Total decoded buffers are : %d  --------------  \n",frm_count);
            sem_post (&decode_context->sem_synchronize);
       //     break;
          }
 
           g_frame = gst_video_decoder_get_frame(GST_VIDEO_DECODER(decode_context),frm_count);
-//          g_print("\n VDEC_MSG_RESP_OUTPUT_BUFFER_DONE  for the buffer index : %d and len : %d\n",frm_count,outputbuffer->len);
+          GST_DEBUG("\n VDEC_MSG_RESP_OUTPUT_BUFFER_DONE  for the buffer index : %d and len : %d\n",frm_count,outputbuffer->len);
           if(g_frame != NULL)
           {
             ret = gst_video_decoder_allocate_output_frame(GST_VIDEO_DECODER(decode_context),g_frame);
@@ -1253,7 +1250,7 @@ static void* video_thread (void *context)
          if (ioctl (decode_context->video_driver_fd,
               VDEC_IOCTL_FILL_OUTPUT_BUFFER,&ioctl_msg) < 0)
          {
-           g_print("\n Decoder frame failed");
+           GST_ERROR("\n Decoder frame failed");
            return NULL;
          }
          GST_VIDEO_DECODER_STREAM_UNLOCK (decoder_cxt);
@@ -1264,29 +1261,29 @@ static void* video_thread (void *context)
           break;
 
         case VDEC_MSG_RESP_FLUSH_OUTPUT_DONE:
-         // g_print("\n --------------  Flush output complete  --------------  ");
+          GST_DEBUG("\n --------------  Flush output complete  --------------  ");
         if(reconfig == 1)
           {
             allocate_reconfig_buff(decode_context);
-            g_print("\n ---------- reconfig set to 0 -----------------");
+            GST_ERROR("\n ---------- reconfig set to 0 -----------------");
             reconfig = 0;
           }
           else
               sem_post (&decode_context->sem_synchronize);
           break;
         default :
-          g_print("\n Video thread default case:: \n");
+          GST_ERROR("\n Video thread default case:: \n");
         }
 
         if (queueitem->cmd == VDEC_MSG_RESP_STOP_DONE)
         {
-         // g_print(" \n --------------  video_thread is going to close -------------- \n");
+          GST_DEBUG(" \n --------------  video_thread is going to close -------------- \n");
           return NULL;
         }
       }
       else
       {
-        g_print("\n Error condition recieved NULL from Queue");
+        GST_ERROR("\n Error condition recieved NULL from Queue");
       }
 
    }
@@ -1305,12 +1302,11 @@ static void* async_thread (void *context)
 
   if (decode_context == NULL)
   {
-    g_print("\n aynsc thread recieved NULL context");
+    GST_ERROR("\n aynsc thread recieved NULL context");
     return NULL;
   }
  // decode_context = (struct video_decoder_context *) context;
- // g_print("\n Entering the async thread");
-
+ 
   while (1)
   {
     ioctl_msg.in = NULL;
@@ -1319,11 +1315,11 @@ static void* async_thread (void *context)
     if (ioctl (decode_context->video_driver_fd,VDEC_IOCTL_GET_NEXT_MSG,\
          (void*)&ioctl_msg) < 0)
     {
-      g_print("\n Error in ioctl read next msg");
+      GST_ERROR("\n Error in ioctl read next msg");
     }
     else
     {
-     // g_print("\n\nasync_thread ioctl read next msg  code : %d",vdec_msg.msgcode);
+      GST_INFO("\n\nasync_thread ioctl read next msg  code : %d",vdec_msg.msgcode);
       switch (vdec_msg.msgcode)
       {
       case VDEC_MSG_RESP_FLUSH_INPUT_DONE:
@@ -1347,12 +1343,10 @@ static void* async_thread (void *context)
 
       case VDEC_MSG_RESP_OUTPUT_FLUSHED:
       case VDEC_MSG_RESP_OUTPUT_BUFFER_DONE:
-//        g_print("\n\nVDEC_MSG_RESP_OUTPUT_BUFFER_DONE \n");
         queueitem.cmd = vdec_msg.msgcode;
         queueitem.status = vdec_msg.status_code;
         outputframe = (struct vdec_output_frameinfo *)\
         vdec_msg.msgdata.output_frame.client_data;
-//        g_print("\n\nVDEC_MSG_RESP_OUTPUT_BUFFER_DONE # 1\n");
         outputframe->bufferaddr = vdec_msg.msgdata.output_frame.bufferaddr;
         outputframe->framesize.bottom = \
         vdec_msg.msgdata.output_frame.framesize.bottom;
@@ -1362,15 +1356,13 @@ static void* async_thread (void *context)
         vdec_msg.msgdata.output_frame.framesize.right;
         outputframe->framesize.top = \
         vdec_msg.msgdata.output_frame.framesize.top;
-//        g_print("\n\nVDEC_MSG_RESP_OUTPUT_BUFFER_DONE # 2\n");
         outputframe->framesize = vdec_msg.msgdata.output_frame.framesize;
         outputframe->len = vdec_msg.msgdata.output_frame.len;
         outputframe->time_stamp = vdec_msg.msgdata.output_frame.time_stamp;
         queueitem.clientdata = (void *)outputframe;
-//        g_print("\n\nVDEC_MSG_RESP_OUTPUT_BUFFER_DONE # 3\n");
         break;
       default:
-       // g_print("\nIn Default of get next message %d",vdec_msg.msgcode);
+        GST_DEBUG("\nIn Default of get next message %d",vdec_msg.msgcode);
         queueitem.cmd = vdec_msg.msgcode;
         queueitem.status = vdec_msg.status_code;
         queueitem.clientdata = NULL;
@@ -1385,13 +1377,13 @@ static void* async_thread (void *context)
 
       if (result == -1)
       {
-        g_print("\n FATAL ERROR WITH Queue");
+        GST_ERROR("\n FATAL ERROR WITH Queue");
       }
     }
     if (vdec_msg.msgcode == VDEC_MSG_RESP_STOP_DONE)
     {
       /*Thread can exit at this point*/
-    //  g_print(" \n --------------  async_thread is going to close --------------\n");
+      GST_INFO(" \n --------------  async_thread is going to close --------------\n");
       return NULL;
     }
   }
@@ -1406,7 +1398,7 @@ gst_qcvideodec_class_init (GstqcvideodecClass * klass)
   GstElementClass *gstelement_class = (GstElementClass *) klass;
   GstVideoDecoderClass *video_decoder_class = GST_VIDEO_DECODER_CLASS (klass);
 
- // g_print("\nclass_init Enter\n");
+  GST_DEBUG("\nclass_init Enter\n");
   gobject_class->set_property = gst_qcvideodec_set_property;
   gobject_class->get_property = gst_qcvideodec_get_property;
 
@@ -1437,7 +1429,7 @@ gst_qcvideodec_class_init (GstqcvideodecClass * klass)
 
   GST_DEBUG_CATEGORY_INIT (gst_qcvideodec_debug, "mpeg4dec", 0,
       "QC MPEG-4 Video Decoder");
-  //g_print("\nclass_init Exit\n");
+  GST_DEBUG("\nclass_init Exit\n");
 }
 
 /* initialize the new element
@@ -1448,7 +1440,7 @@ gst_qcvideodec_class_init (GstqcvideodecClass * klass)
 static void
 gst_qcvideodec_init (Gstqcvideodec * filter)
 {
- // g_print("\nqcvideodec_init Enter ----\n");
+  GST_DEBUG("\nqcvideodec_init Enter ----\n");
   filter->sinkpad = gst_pad_new_from_static_template (&sink_factory, "qcsink");
 
   GST_PAD_SET_PROXY_CAPS (filter->sinkpad);
@@ -1461,7 +1453,6 @@ gst_qcvideodec_init (Gstqcvideodec * filter)
   gst_element_add_pad (GST_ELEMENT (filter), filter->srcpad);
   gst_pad_set_active(filter->srcpad, TRUE);
 
- //  g_print("\nqcvideodec_init Exit ----\n");
   filter->silent = FALSE;
 }
 
