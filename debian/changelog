@@ -1,0 +1,5 @@
+gst-plugin-qcvideo (0.0~git20150302.8374b0e0-0linaro1) utopic; urgency=low
+
+  * Initial debianization.
+
+ -- Nicolas Dechesne <nicolas.dechesne@linaro.org>  Fri, 10 Oct 2014 16:06:36 +0000
