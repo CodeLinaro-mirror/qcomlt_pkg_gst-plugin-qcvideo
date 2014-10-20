@@ -19,6 +19,8 @@ libgstqcvideodec_la_SOURCES = queue.c message_queue.c gstqcvideodec.c gstqcvideo
 # compiler and linker flags used to compile this plugin, set in configure.ac
 libgstqcvideodec_la_CFLAGS = $(GST_CFLAGS)
 libgstqcvideodec_la_LIBADD = \
+			    -ldrm \
+			    -lgstallocators-1.0 \
 			    -lgstvideo-1.0 \
                             $(GST_LIBS) 
 libgstqcvideodec_la_LDFLAGS = $(GST_PLUGIN_LDFLAGS)

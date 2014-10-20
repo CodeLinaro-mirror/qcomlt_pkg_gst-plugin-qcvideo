@@ -58,6 +58,7 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <gst/allocators/gstdmabuf.h>
 
 G_BEGIN_DECLS
 
@@ -118,6 +119,7 @@ struct _Gstqcvideodec
     struct vdec_ion               h264_mv;
     int                           video_driver_fd;
     int                           m_vdec_ion_devicefd;
+    int                           drm_fd;
     pthread_t                     videothread_id;
     pthread_t                     asyncthread_id;
     sem_t                         sem_synchronize;

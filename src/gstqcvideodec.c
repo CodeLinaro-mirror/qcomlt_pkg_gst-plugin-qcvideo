@@ -193,11 +193,17 @@ static gboolean gst_qcvideodec_open (GstVideoDecoder * decoder)
   /* Open ion drive for memory allocations */
   dec->m_vdec_ion_devicefd = open ("/dev/ion", O_RDONLY);
 
+  dec->drm_fd = drmOpen("msm", NULL);
+
   if (dec->m_vdec_ion_devicefd < 0) {
     GST_ERROR("\nERROR: ION Device open() Failed -------- \n");
     return FALSE;
   }
 
+  if (dec->drm_fd < 0) {
+    GST_ERROR("\nERROR: DRM Device open() Failed -------- \n");
+    return FALSE;
+  }
   dec->video_driver_fd = open ("/dev/msm_vidc_dec", \
                      O_RDWR | O_NONBLOCK);
 
@@ -1112,13 +1118,17 @@ static void* video_thread (void *context)
    struct vdec_ioctl_msg ioctl_msg = {NULL,NULL};
    struct vdec_fillbuffer_cmd fillbuffer;
    struct vdec_output_frameinfo *outputbuffer = NULL;
-   struct vdec_bufferpayload *tempbuffer = NULL;
+   struct vdec_bufferpayload *dec_output_buf = NULL;
    GstMapInfo map = GST_MAP_INFO_INIT;
    GstFlowReturn ret = GST_FLOW_OK;
    GstVideoDecoder *decoder_cxt = (GstVideoDecoder *)context;
    Gstqcvideodec *decode_context = GST_QCVIDEODEC (decoder_cxt);
    GstVideoCodecFrame *g_frame = NULL ;
    int frm_count = 0;
+   GstAllocator *allocator=NULL;
+   int prime_handle = 0;
+   int prime_fd = 0;
+   GstBuffer *gst_local_buf = NULL;
 
    if (decode_context == NULL)
    {
@@ -1184,6 +1194,7 @@ static void* video_thread (void *context)
          GST_VIDEO_DECODER_STREAM_LOCK (decoder_cxt);
          outputbuffer = (struct vdec_output_frameinfo *)\
                               queueitem->clientdata;
+
           if (outputbuffer == NULL || outputbuffer->bufferaddr == NULL ||
                    outputbuffer->client_data == NULL )
          {
@@ -1199,7 +1210,8 @@ static void* video_thread (void *context)
            sem_post (&decode_context->sem_synchronize);
            break;
          }
-
+         dec_output_buf = (struct vdec_bufferpayload *)\
+                     outputbuffer->client_data;
          if (outputbuffer->len == 0)
          {
            Completed_frm_decode = TRUE;
@@ -1212,7 +1224,7 @@ static void* video_thread (void *context)
           GST_DEBUG("\n VDEC_MSG_RESP_OUTPUT_BUFFER_DONE  for the buffer index : %d and len : %d\n",frm_count,outputbuffer->len);
           if(g_frame != NULL)
           {
-            ret = gst_video_decoder_allocate_output_frame(GST_VIDEO_DECODER(decode_context),g_frame);
+/*            ret = gst_video_decoder_allocate_output_frame(GST_VIDEO_DECODER(decode_context),g_frame);
             if (ret == GST_FLOW_OK && gst_buffer_map (g_frame->output_buffer, &map, GST_MAP_WRITE))
             {
 	      // copy the luma plane
@@ -1233,15 +1245,47 @@ static void* video_thread (void *context)
               gst_buffer_unmap(g_frame->output_buffer, &map);
               gst_buffer_unref(g_frame->output_buffer);
             }
+*/
+
+              gst_local_buf = gst_buffer_new ();
+              allocator = gst_dmabuf_allocator_new ();
+              if(gst_local_buf != NULL && allocator != NULL)
+              {
+                if(drmPrimeFDToHandle(decode_context->drm_fd , (uint32_t) dec_output_buf->pmem_fd, &prime_handle) < 0)
+                {
+                   GST_ERROR("\n drmPrimeFDToHandle FAILED \n");
+                   return NULL;
+                }
+
+                if (drmPrimeHandleToFD(decode_context->drm_fd, prime_handle, 0, &prime_fd) != 0)
+                {
+                   GST_ERROR("\ndrmPrimeHandleToFD FAILED ---------------------- \n");
+                   return NULL;
+                }
+                GstMemory *Gstmem_local_ptr = gst_dmabuf_allocator_alloc (allocator, prime_fd, outputbuffer->len);
+                if(Gstmem_local_ptr == NULL)
+                {
+                   GST_ERROR("\ngst_dmabuf_allocator_alloc FAILED ---------------------- \n");
+                   return NULL;
+                }
+                gst_buffer_append_memory (gst_local_buf,Gstmem_local_ptr);
+                g_frame->output_buffer = gst_local_buf;
+                ret = gst_video_decoder_finish_frame(GST_VIDEO_DECODER(decode_context),g_frame);
+              }
+              else
+              {
+                GST_ERROR("\nNot able to allocate memory for gst_local_buf allocator\n");
+                return NULL;
+              }
+              gst_buffer_unmap(g_frame->output_buffer, &map);
+              gst_buffer_unref(g_frame->output_buffer);
+
           }
          frm_count++;
-         tempbuffer = (struct vdec_bufferpayload *)\
-                     outputbuffer->client_data;
-
-         fillbuffer.buffer.buffer_len = tempbuffer->buffer_len;
-         fillbuffer.buffer.bufferaddr = tempbuffer->bufferaddr;
-         fillbuffer.buffer.offset = tempbuffer->offset;
-         fillbuffer.buffer.pmem_fd = tempbuffer->pmem_fd;
+         fillbuffer.buffer.buffer_len = dec_output_buf->buffer_len;
+         fillbuffer.buffer.bufferaddr = dec_output_buf->bufferaddr;
+         fillbuffer.buffer.offset = dec_output_buf->offset;
+         fillbuffer.buffer.pmem_fd = dec_output_buf->pmem_fd;
          fillbuffer.client_data = (void *)outputbuffer;
 
          ioctl_msg.in = &fillbuffer;
