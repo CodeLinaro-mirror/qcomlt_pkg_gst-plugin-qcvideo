@@ -119,13 +119,13 @@ struct _Gstqcvideodec
     struct vdec_ion               h264_mv;
     int                           video_driver_fd;
     int                           m_vdec_ion_devicefd;
-    int                           drm_fd;
     pthread_t                     videothread_id;
     pthread_t                     asyncthread_id;
     sem_t                         sem_synchronize;
     sem_t                         sem_input_buf_done;
   GstVideoCodecState *input_state;
   GstVideoCodecState *output_state;
+  GstBufferPool *bufpool;
 };
 
 struct _GstqcvideodecClass 

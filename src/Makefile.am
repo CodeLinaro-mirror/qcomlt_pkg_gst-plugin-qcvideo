@@ -14,7 +14,7 @@ plugin_LTLIBRARIES = libgstqcvideodec.la
 ##############################################################################
 
 # sources used to compile this plug-in
-libgstqcvideodec_la_SOURCES = queue.c message_queue.c gstqcvideodec.c gstqcvideodec.h
+libgstqcvideodec_la_SOURCES = queue.c message_queue.c gstqcvideodec.c gstqcvideobufpool.c
 
 # compiler and linker flags used to compile this plugin, set in configure.ac
 libgstqcvideodec_la_CFLAGS = $(GST_CFLAGS)
@@ -27,4 +27,4 @@ libgstqcvideodec_la_LDFLAGS = $(GST_PLUGIN_LDFLAGS)
 libgstqcvideodec_la_LIBTOOLFLAGS = --tag=disable-static
 
 # headers we need but don't want installed
-noinst_HEADERS = gstqcvideodec.h
+noinst_HEADERS = gstqcvideodec.h gstqcvideobufpool.h

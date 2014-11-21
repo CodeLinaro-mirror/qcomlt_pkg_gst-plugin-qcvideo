@@ -61,6 +61,7 @@
 #endif
 
 #include "gstqcvideodec.h"
+#include "gstqcvideobufpool.h"
 
 GST_DEBUG_CATEGORY_STATIC (gst_qcvideodec_debug);
 #define GST_CAT_DEFAULT gst_qcvideodec_debug
@@ -190,20 +191,15 @@ static gboolean gst_qcvideodec_open (GstVideoDecoder * decoder)
   struct video_queue_context *queue_ptr = NULL;
   Gstqcvideodec *dec = GST_QCVIDEODEC (decoder);
 
+  dec->bufpool = NULL;
   /* Open ion drive for memory allocations */
   dec->m_vdec_ion_devicefd = open ("/dev/ion", O_RDONLY);
-
-  dec->drm_fd = drmOpen("msm", NULL);
 
   if (dec->m_vdec_ion_devicefd < 0) {
     GST_ERROR("\nERROR: ION Device open() Failed -------- \n");
     return FALSE;
   }
 
-  if (dec->drm_fd < 0) {
-    GST_ERROR("\nERROR: DRM Device open() Failed -------- \n");
-    return FALSE;
-  }
   dec->video_driver_fd = open ("/dev/msm_vidc_dec", \
                      O_RDWR | O_NONBLOCK);
 
@@ -299,7 +295,9 @@ static gboolean gst_qcvideodec_stop (GstVideoDecoder * decoder)
     sem_wait (&dec->sem_synchronize);
     GST_DEBUG("\n VDEC driver STOPPED successfully\n");
   }
-
+  /* Release the buffers in the pool and then pool */
+  gst_buffer_pool_set_active(dec->bufpool,FALSE);
+  gst_object_unref(dec->bufpool);
   if (dec->input_state) {
     gst_video_codec_state_unref (dec->input_state);
     dec->input_state = NULL;
@@ -321,11 +319,11 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
   GstVideoInfo *Vinfo;
   GstCaps *caps; 
   gchar *caps_data;
+  GstStructure *config = NULL;
 
   GstStructure *structure;
   GstVideoFormat fmt = GST_VIDEO_FORMAT_NV12_64Z32;
 
- 
    /* Keep a copy of the input state */
   if (dec->input_state)
     gst_video_codec_state_unref(dec->input_state);
@@ -483,7 +481,26 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
   /* Create the output state */
   dec->output_state = gst_video_decoder_set_output_state (decoder, fmt,Vinfo->width,Vinfo->height,dec->input_state);
   gst_video_decoder_negotiate (GST_VIDEO_DECODER (dec));
+/* Create the pool start */
+  if(dec->bufpool == NULL)
+  {
+    dec->bufpool = gst_qc_video_buffer_pool_new ();
+    if(dec->bufpool == NULL)
+    {
+      GST_DEBUG("pool is NULL, No memory ");
+      return FALSE;
+    }
+    config = gst_buffer_pool_get_config (dec->bufpool);
 
+    gst_buffer_pool_config_set_params (config, NULL, 0, dec->output_buffer.mincount,\
+                                         dec->output_buffer.maxcount);
+
+    gst_buffer_pool_set_config(dec->bufpool,config);
+
+    gst_buffer_pool_set_active(dec->bufpool,TRUE);
+
+  } //if(pool == NULL)
+/* Create the pool End */
   gst_qcvideodec_set_buffers (dec);
 /* send the header info */
     memcpy(dec->ptr_inputbuffer [0].bufferaddr,minfo.data,minfo.size); 
@@ -1119,16 +1136,13 @@ static void* video_thread (void *context)
    struct vdec_fillbuffer_cmd fillbuffer;
    struct vdec_output_frameinfo *outputbuffer = NULL;
    struct vdec_bufferpayload *dec_output_buf = NULL;
-   GstMapInfo map = GST_MAP_INFO_INIT;
-   GstFlowReturn ret = GST_FLOW_OK;
    GstVideoDecoder *decoder_cxt = (GstVideoDecoder *)context;
    Gstqcvideodec *decode_context = GST_QCVIDEODEC (decoder_cxt);
    GstVideoCodecFrame *g_frame = NULL ;
    int frm_count = 0;
-   GstAllocator *allocator=NULL;
-   int prime_handle = 0;
-   int prime_fd = 0;
    GstBuffer *gst_local_buf = NULL;
+   Gstqcvideobufpool *derivedpool = NULL;
+   GstFlowReturn flow;
 
    if (decode_context == NULL)
    {
@@ -1215,7 +1229,7 @@ static void* video_thread (void *context)
          if (outputbuffer->len == 0)
          {
            Completed_frm_decode = TRUE;
-           GST_DEBUG("\n --------------  Total decoded buffers are : %d  --------------  \n",frm_count);
+           g_print("\n --------------  Total decoded buffers are : %d  --------------  \n",frm_count);
            sem_post (&decode_context->sem_synchronize);
       //     break;
          }
@@ -1247,40 +1261,22 @@ static void* video_thread (void *context)
             }
 */
 
-              gst_local_buf = gst_buffer_new ();
-              allocator = gst_dmabuf_allocator_new ();
-              if(gst_local_buf != NULL && allocator != NULL)
-              {
-                if(drmPrimeFDToHandle(decode_context->drm_fd , (uint32_t) dec_output_buf->pmem_fd, &prime_handle) < 0)
-                {
-                   GST_ERROR("\n drmPrimeFDToHandle FAILED \n");
+              derivedpool = GST_QCVIDEOBUFPOOL(decode_context->bufpool);
+              flow = gst_buffer_pool_acquire_buffer (decode_context->bufpool, &gst_local_buf, NULL);
+               if (flow != GST_FLOW_OK)
+               {
+                   GST_DEBUG("\ngst_buffer_pool_acquire_buffer failed and GST_FLOW_Error \n");
                    return NULL;
-                }
+               }
 
-                if (drmPrimeHandleToFD(decode_context->drm_fd, prime_handle, 0, &prime_fd) != 0)
-                {
-                   GST_ERROR("\ndrmPrimeHandleToFD FAILED ---------------------- \n");
-                   return NULL;
-                }
-                GstMemory *Gstmem_local_ptr = gst_dmabuf_allocator_alloc (allocator, prime_fd, outputbuffer->len);
-                if(Gstmem_local_ptr == NULL)
-                {
-                   GST_ERROR("\ngst_dmabuf_allocator_alloc FAILED ---------------------- \n");
-                   return NULL;
-                }
-                gst_buffer_append_memory (gst_local_buf,Gstmem_local_ptr);
-                g_frame->output_buffer = gst_local_buf;
-                ret = gst_video_decoder_finish_frame(GST_VIDEO_DECODER(decode_context),g_frame);
-              }
-              else
+              gst_buffer_insert_memory (gst_local_buf, -1, gst_dmabuf_allocator_alloc (derivedpool->allocator,(uint32_t) dec_output_buf->pmem_fd, outputbuffer->len));
+              g_frame->output_buffer = gst_local_buf;
+              if(gst_video_decoder_finish_frame(GST_VIDEO_DECODER(decode_context),g_frame) != GST_FLOW_OK)
               {
-                GST_ERROR("\nNot able to allocate memory for gst_local_buf allocator\n");
-                return NULL;
+                 GST_DEBUG("\n finish_frame FAILED in video decoder \n");
               }
-              gst_buffer_unmap(g_frame->output_buffer, &map);
-              gst_buffer_unref(g_frame->output_buffer);
-
-          }
+              gst_buffer_unref(gst_local_buf);
+         }
          frm_count++;
          fillbuffer.buffer.buffer_len = dec_output_buf->buffer_len;
          fillbuffer.buffer.bufferaddr = dec_output_buf->bufferaddr;
