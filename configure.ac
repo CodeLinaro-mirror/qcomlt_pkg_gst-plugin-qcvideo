@@ -59,6 +59,18 @@ PKG_CHECK_MODULES(GST, [
   ])
 ])
 
+dnl Check for the external libs
+PKG_CHECK_MODULES([LIBDRM], [libdrm],
+[
+  AC_SUBST(LIBDRM_CFLAGS)
+  AC_SUBST(LIBDRM_LIBS)
+],[
+AC_MSG_ERROR([
+      You need to install libdrm-dev.
+      sudo apt-get install libdrm-dev
+  ])
+])
+
 dnl check if compiler understands -Wall (if yes, add -Wall to GST_CFLAGS)
 AC_MSG_CHECKING([to see if compiler understands -Wall])
 save_CFLAGS="$CFLAGS"
