@@ -64,6 +64,8 @@
 
 #include "gstqcvideobufpool.h"
 
+#define LUMA_PLANE 0
+#define CHROMA_PLANE 1
 
 #define gst_qcvideobufpool_parent_class parent_class
 G_DEFINE_TYPE (Gstqcvideobufpool, gst_qcvideobufpool, GST_TYPE_BUFFER_POOL);
@@ -81,13 +83,25 @@ static void qc_video_buffer_reset_buffer(GstBufferPool * bpool, GstBuffer * buff
   GST_BUFFER_FLAG_UNSET (buffer, GST_BUFFER_FLAG_TAG_MEMORY);
 }
 
-GstFlowReturn qc_video_buffer_pool_alloc_buffer(GstBufferPool * bpool, GstBuffer **
-buffer, GstBufferPoolAcquireParams * params)
+GstFlowReturn qc_video_buffer_pool_alloc_buffer(GstBufferPool * bpool, \
+                                                GstBuffer **buffer, GstBufferPoolAcquireParams * params)
 {
-  GstBuffer *newbuf;
+  GstBuffer *newbuf       = NULL;
+  gint chroma_offset      = 0;
+  gint chroma_alignment   = 0;
+  Gstqcvideobufpool *pool = GST_QCVIDEOBUFPOOL(bpool);
+
+  chroma_alignment = GST_ROUND_UP_128(pool->info.width) * GST_ROUND_UP_32(pool->info.height);
+  chroma_offset    = GST_ROUND_UP_N(chroma_alignment, 8192);
+  pool->info.offset[CHROMA_PLANE] = chroma_offset;
   newbuf = gst_buffer_new ();
-  *buffer = newbuf;
-  GST_DEBUG("\n  pool_alloc_buffer : %p\n",newbuf);
+  gst_buffer_add_video_meta_full (newbuf, GST_VIDEO_BUFFER_FLAG_INTERLACED,
+                             GST_VIDEO_INFO_FORMAT (&pool->info),
+                             GST_VIDEO_INFO_WIDTH (&pool->info),
+                             GST_VIDEO_INFO_HEIGHT (&pool->info),
+                             GST_VIDEO_INFO_N_PLANES (&pool->info), pool->info.offset, pool->info.stride);
+ *buffer = newbuf;
+ GST_DEBUG("\n  pool_alloc_buffer : %p\n",newbuf);
  return GST_FLOW_OK;
 }
 

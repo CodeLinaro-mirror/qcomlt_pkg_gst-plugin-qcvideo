@@ -490,14 +490,18 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
       GST_DEBUG("pool is NULL, No memory ");
       return FALSE;
     }
+    Gstqcvideobufpool *pool = GST_QCVIDEOBUFPOOL(dec->bufpool);
     config = gst_buffer_pool_get_config (dec->bufpool);
 
     gst_buffer_pool_config_set_params (config, NULL, 0, dec->output_buffer.mincount,\
                                          dec->output_buffer.maxcount);
 
-    gst_buffer_pool_set_config(dec->bufpool,config);
+   gst_video_info_init(&(pool->info));
+   gst_video_info_set_format (&(pool->info), fmt, Vinfo->width, Vinfo->height);
+   gst_buffer_pool_config_add_option (config,GST_BUFFER_POOL_OPTION_VIDEO_META);
+   gst_buffer_pool_set_config(dec->bufpool,config);
 
-    gst_buffer_pool_set_active(dec->bufpool,TRUE);
+   gst_buffer_pool_set_active(dec->bufpool,TRUE);
 
   } //if(pool == NULL)
 /* Create the pool End */

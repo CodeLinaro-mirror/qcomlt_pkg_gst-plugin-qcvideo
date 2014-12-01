@@ -74,6 +74,7 @@ struct _Gstqcvideobufpool
 {
  GstBufferPool bufferpool;
  GstAllocator *allocator;
+ GstVideoInfo info;
 };
 
 struct _GstqcvideobufpoolClass 
