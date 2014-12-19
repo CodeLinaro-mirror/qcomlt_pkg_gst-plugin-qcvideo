@@ -604,6 +604,26 @@ static gboolean gst_qcvideodec_close (GstVideoDecoder *decoder)
     free (dec->queue_context.ptr_dataq);
     dec->queue_context.ptr_dataq = NULL;
   }
+  if(dec->ip_buf_ion_info)
+  {
+    free(dec->ip_buf_ion_info);
+    dec->ip_buf_ion_info = NULL;
+  }
+  if(dec->op_buf_ion_info)
+  {
+    free(dec->op_buf_ion_info);
+    dec->op_buf_ion_info = NULL;
+  }
+  if(dec->m_vdec_ion_devicefd > 0)
+  {
+    close(dec->m_vdec_ion_devicefd);
+    dec->m_vdec_ion_devicefd = 0;
+  }
+  if(dec->video_driver_fd > 0)
+  {
+    close(dec->video_driver_fd);
+    dec->video_driver_fd = 0;
+  }
   sem_destroy (&dec->queue_context.sem_message);
   sem_destroy (&dec->sem_input_buf_done);
   sem_destroy (&dec->sem_synchronize);
@@ -693,7 +713,7 @@ int free_buffer ( enum vdec_buffer buffer_dir,Gstqcvideodec *decoder_context)
 
     for (i=0;i<buffercount;i++)
     {
-      if (ptemp [i].pmem_fd != -1)
+      if (ptemp [i].pmem_fd > 0 && ptemp [i].bufferaddr != NULL)
       {
         setbuffers.buffer_type = VDEC_BUFFER_TYPE_INPUT;
         memcpy (&setbuffers.buffer,&dec->ptr_inputbuffer[i],sizeof (struct vdec_bufferpayload));
@@ -753,7 +773,7 @@ int free_buffer ( enum vdec_buffer buffer_dir,Gstqcvideodec *decoder_context)
 
     for (i=0;i<buffercount;i++)
     {
-      if (ptemp [i].pmem_fd != -1)
+      if (ptemp [i].pmem_fd > 0 && ptemp [i].bufferaddr != NULL)
       {
         setbuffers.buffer_type = VDEC_BUFFER_TYPE_OUTPUT;
         memcpy (&setbuffers.buffer,&dec->ptr_outputbuffer[i],sizeof (struct vdec_bufferpayload));
