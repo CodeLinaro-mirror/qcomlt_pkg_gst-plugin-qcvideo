@@ -51,13 +51,15 @@
 #include "ion.h"
 #include "msm_ion.h"
 #include "msm_vidc_dec.h"
-#include "message_queue.h"
-#include "queue.h"
 #include <semaphore.h>
 #include <sys/mman.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <pthread.h>
+#include <semaphore.h>
+#include <stdio.h>
+#include <string.h>
 #include <gst/allocators/gstdmabuf.h>
 
 G_BEGIN_DECLS
@@ -113,14 +115,12 @@ struct _Gstqcvideodec
     struct vdec_bufferpayload     *ptr_inputbuffer;
     struct vdec_bufferpayload     *ptr_outputbuffer;
     struct vdec_output_frameinfo  *ptr_respbuffer;
-    struct video_queue_context    queue_context;
     struct vdec_ion               *ip_buf_ion_info;
     struct vdec_ion               *op_buf_ion_info;
     struct vdec_ion               h264_mv;
     int                           video_driver_fd;
     int                           m_vdec_ion_devicefd;
     pthread_t                     videothread_id;
-    pthread_t                     asyncthread_id;
     sem_t                         sem_synchronize;
     sem_t                         sem_input_buf_done;
   GstVideoCodecState *input_state;

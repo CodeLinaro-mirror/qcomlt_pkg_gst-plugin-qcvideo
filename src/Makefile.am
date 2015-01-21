@@ -14,7 +14,7 @@ plugin_LTLIBRARIES = libgstqcvideodec.la
 ##############################################################################
 
 # sources used to compile this plug-in
-libgstqcvideodec_la_SOURCES = queue.c message_queue.c gstqcvideodec.c gstqcvideobufpool.c
+libgstqcvideodec_la_SOURCES = gstqcvideodec.c gstqcvideobufpool.c
 
 # compiler and linker flags used to compile this plugin, set in configure.ac
 libgstqcvideodec_la_CFLAGS = $(GST_CFLAGS)

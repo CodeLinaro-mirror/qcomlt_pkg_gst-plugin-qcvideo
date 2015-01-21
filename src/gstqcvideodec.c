@@ -138,7 +138,6 @@ static gboolean gst_qcvideodec_create_buf_pool(Gstqcvideodec * decoder);
 static GstVideoCodecFrame *gst_qc_video_dec_get_oldest_frame (GstVideoDecoder * decoder);
 
 static void* video_thread (void *);
-static void* async_thread (void *);
 static gboolean gst_qcvideodec_start_decoder (Gstqcvideodec * decoder);
 static GstFlowReturn gst_qcvideodec_decode_buffer(Gstqcvideodec *decode_context, GstBuffer * buf,GstVideoCodecFrame * frame);
 static int ion_allocate_buffer (enum vdec_buffer buffer_dir,Gstqcvideodec *decoder_cxt);
@@ -192,7 +191,6 @@ static GstFlowReturn gst_qcvideodec_finish(GstVideoDecoder *decoder)
 static gboolean gst_qcvideodec_open (GstVideoDecoder * decoder)
 {
   pthread_mutexattr_t init_values;
-  struct video_queue_context *queue_ptr = NULL;
   Gstqcvideodec *dec = GST_QCVIDEODEC (decoder);
 
   dec->bufpool = NULL;
@@ -213,36 +211,13 @@ static gboolean gst_qcvideodec_open (GstVideoDecoder * decoder)
     return FALSE;
   }
 
-  /*Create Queue related data structures*/
-  queue_ptr = &dec->queue_context;
-  queue_ptr->commandq_size = 50;
-  queue_ptr->dataq_size = 50;
-
-  sem_init(&queue_ptr->sem_message,0, 0);
   sem_init(&dec->sem_synchronize,0, 0);
   sem_init(&dec->sem_input_buf_done,0, 0);
 
   pthread_mutexattr_init (&init_values);
-  pthread_mutex_init (&queue_ptr->mutex,&init_values);
 
-  queue_ptr->ptr_cmdq = (struct video_msgq*) \
-                        calloc (sizeof (struct video_msgq),
-                  queue_ptr->commandq_size);
-  queue_ptr->ptr_dataq = (struct video_msgq*) \
-              calloc (sizeof (struct video_msgq),
-                  queue_ptr->dataq_size
-                  );
-
-  if ( queue_ptr->ptr_cmdq == NULL ||
-     queue_ptr->ptr_dataq == NULL)
-  {
-     GST_ERROR(" ERROR : Not able to create Queue ------");
-    return FALSE;
-  }
-
-  /*Create two threads*/
-  if ( (pthread_create (&dec->videothread_id,NULL,video_thread,dec) < 0) ||
-         (pthread_create (&dec->asyncthread_id,NULL,async_thread,dec) < 0))
+  /*Create thread*/
+  if (pthread_create (&dec->videothread_id,NULL,video_thread,dec) < 0)
   {
     GST_ERROR("Not able to create threads");
     return FALSE;
@@ -611,16 +586,6 @@ static gboolean gst_qcvideodec_close (GstVideoDecoder *decoder)
   free_buffer(VDEC_BUFFER_TYPE_OUTPUT,dec);
   GST_DEBUG("I/p and O/p ION freed successfully ");
 
-  if (dec->queue_context.ptr_cmdq)
-  {
-    free (dec->queue_context.ptr_cmdq);
-    dec->queue_context.ptr_cmdq = NULL;
-  }
-  if (dec->queue_context.ptr_dataq)
-  {
-    free (dec->queue_context.ptr_dataq);
-    dec->queue_context.ptr_dataq = NULL;
-  }
   if(dec->ip_buf_ion_info)
   {
     free(dec->ip_buf_ion_info);
@@ -641,11 +606,9 @@ static gboolean gst_qcvideodec_close (GstVideoDecoder *decoder)
     close(dec->video_driver_fd);
     dec->video_driver_fd = 0;
   }
-  sem_destroy (&dec->queue_context.sem_message);
   sem_destroy (&dec->sem_input_buf_done);
   sem_destroy (&dec->sem_synchronize);
 
-  pthread_mutex_destroy(&dec->queue_context.mutex);
   GST_DEBUG("************  qcvideodec is closed and return *********** ");
   return TRUE;
 }
@@ -1236,8 +1199,8 @@ gst_qc_video_dec_get_oldest_frame (GstVideoDecoder * decoder)
 static void* video_thread (void *context)
 {
 //   struct Gstqcvideodec *decode_context = NULL;
-   struct video_msgq *queueitem = NULL;
    struct vdec_ioctl_msg ioctl_msg = {NULL,NULL};
+   struct vdec_msginfo vdec_msg;
    struct vdec_fillbuffer_cmd fillbuffer;
    struct vdec_output_frameinfo *outputbuffer = NULL;
    struct vdec_bufferpayload *dec_output_buf = NULL;
@@ -1255,15 +1218,21 @@ static void* video_thread (void *context)
      return NULL;
    }
 
-   /* Thread function which will accept commands from async thread
-    * or main thread
-   */
    while (1)
    {
-      queueitem = queue_get_cmd (&decode_context->queue_context);
-      if (queueitem != NULL)
-      {
-        switch (queueitem->cmd)
+
+     ioctl_msg.in = NULL;
+     ioctl_msg.out = (void*)&vdec_msg;
+     if (ioctl (decode_context->video_driver_fd,VDEC_IOCTL_GET_NEXT_MSG,\
+          (void*)&ioctl_msg) < 0)
+     {
+       GST_ERROR(" Error in ioctl read next msg");
+     }
+     else
+     {
+        GST_LOG("async_thread ioctl received command : %d",vdec_msg.msgcode);
+
+        switch (vdec_msg.msgcode)
         {
         case VDEC_MSG_EVT_HW_ERROR:
           GST_ERROR("FATAL ERROR ");
@@ -1287,10 +1256,10 @@ static void* video_thread (void *context)
         case VDEC_MSG_RESP_INPUT_BUFFER_DONE:
 	  GST_LOG("Received command: VDEC_MSG_RESP_INPUT_BUFFER_DONE");
          // GST_VIDEO_DECODER_STREAM_LOCK (decoder_cxt);
-          temp_input_buffer = (struct vdec_bufferpayload *)queueitem->clientdata;
+          temp_input_buffer = (struct vdec_bufferpayload *)vdec_msg.msgdata.input_frame_clientdata;
           if (temp_input_buffer == NULL)
           {
-            GST_ERROR("Input buffer address is bad : %p",queueitem->clientdata);
+            GST_ERROR("Input buffer address is NULL");
             sem_post (&decode_context->sem_synchronize);
           //  break;
           }
@@ -1316,9 +1285,19 @@ static void* video_thread (void *context)
         case VDEC_MSG_RESP_OUTPUT_BUFFER_DONE:
 	  GST_LOG("Received command: VDEC_MSG_RESP_OUTPUT_BUFFER_DONE");
 
-         GST_VIDEO_DECODER_STREAM_LOCK (decoder_cxt);
-         outputbuffer = (struct vdec_output_frameinfo *)\
-                              queueitem->clientdata;
+          GST_VIDEO_DECODER_STREAM_LOCK (decoder_cxt);
+          outputbuffer = (struct vdec_output_frameinfo *)vdec_msg.msgdata.output_frame.client_data;
+
+	  // TODO: ndec: outputbuffer cannot be null, assert instead ?
+          outputbuffer->bufferaddr = vdec_msg.msgdata.output_frame.bufferaddr;
+          outputbuffer->framesize.bottom = vdec_msg.msgdata.output_frame.framesize.bottom;
+          outputbuffer->framesize.left = vdec_msg.msgdata.output_frame.framesize.left;
+          outputbuffer->framesize.right = vdec_msg.msgdata.output_frame.framesize.right;
+          outputbuffer->framesize.top = vdec_msg.msgdata.output_frame.framesize.top;
+          outputbuffer->framesize = vdec_msg.msgdata.output_frame.framesize;
+          outputbuffer->len = vdec_msg.msgdata.output_frame.len;
+          outputbuffer->pic_type = vdec_msg.msgdata.output_frame.pic_type;
+          outputbuffer->time_stamp = vdec_msg.msgdata.output_frame.time_stamp;
 
           if (outputbuffer == NULL || outputbuffer->bufferaddr == NULL ||
                    outputbuffer->client_data == NULL )
@@ -1335,6 +1314,7 @@ static void* video_thread (void *context)
            sem_post (&decode_context->sem_synchronize);
            break;
          }
+
          dec_output_buf = (struct vdec_bufferpayload *)\
                      outputbuffer->client_data;
          if (outputbuffer->len == 0)
@@ -1424,123 +1404,18 @@ static void* video_thread (void *context)
               sem_post (&decode_context->sem_synchronize);
           break;
         default :
-		GST_ERROR("Video thread default case, received: %d",queueitem->cmd);
+		GST_ERROR("Video thread default case, received: %d", vdec_msg.msgcode);
         }
 
-        if (queueitem->cmd == VDEC_MSG_RESP_STOP_DONE)
+        if (vdec_msg.msgcode == VDEC_MSG_RESP_STOP_DONE)
         {
           GST_INFO("Video_thread is going to close");
           return NULL;
         }
       }
-      else
-      {
-        GST_ERROR(" Error condition recieved NULL from Queue");
-      }
 
    }
 }
-
-static void* async_thread (void *context)
-{
- // struct video_decoder_context *decode_context = NULL;
-  struct vdec_output_frameinfo *outputframe = NULL;
-  struct video_msgq queueitem ;
-  struct vdec_msginfo vdec_msg;
-  struct vdec_ioctl_msg ioctl_msg = {NULL,NULL};
-  int result = -1;
-  GstVideoDecoder *decoder_cxt = (GstVideoDecoder *)context;
-  Gstqcvideodec *decode_context = GST_QCVIDEODEC (decoder_cxt);
-
-  if (decode_context == NULL)
-  {
-    GST_ERROR("aynsc thread recieved NULL context");
-    return NULL;
-  }
- // decode_context = (struct video_decoder_context *) context;
- 
-  while (1)
-  {
-    ioctl_msg.in = NULL;
-
-    ioctl_msg.out = (void*)&vdec_msg;
-    if (ioctl (decode_context->video_driver_fd,VDEC_IOCTL_GET_NEXT_MSG,\
-         (void*)&ioctl_msg) < 0)
-    {
-      GST_ERROR(" Error in ioctl read next msg");
-    }
-    else
-    {
-      GST_LOG("async_thread ioctl received command : %d",vdec_msg.msgcode);
-      switch (vdec_msg.msgcode)
-      {
-      case VDEC_MSG_RESP_FLUSH_INPUT_DONE:
-      case VDEC_MSG_RESP_FLUSH_OUTPUT_DONE:
-      case VDEC_MSG_RESP_START_DONE:
-      case VDEC_MSG_RESP_STOP_DONE:
-      case VDEC_MSG_EVT_HW_ERROR:
-        queueitem.cmd = vdec_msg.msgcode;
-        queueitem.status = vdec_msg.status_code;
-        queueitem.clientdata = NULL;
-        break;
-
-      case VDEC_MSG_RESP_INPUT_FLUSHED:
-      case VDEC_MSG_RESP_INPUT_BUFFER_DONE:
-
-        queueitem.cmd = vdec_msg.msgcode;
-        queueitem.status = vdec_msg.status_code;
-        queueitem.clientdata = (void *)\
-            vdec_msg.msgdata.input_frame_clientdata;
-        break;
-
-      case VDEC_MSG_RESP_OUTPUT_FLUSHED:
-      case VDEC_MSG_RESP_OUTPUT_BUFFER_DONE:
-        queueitem.cmd = vdec_msg.msgcode;
-        queueitem.status = vdec_msg.status_code;
-        outputframe = (struct vdec_output_frameinfo *)\
-        vdec_msg.msgdata.output_frame.client_data;
-        outputframe->bufferaddr = vdec_msg.msgdata.output_frame.bufferaddr;
-        outputframe->framesize.bottom = \
-        vdec_msg.msgdata.output_frame.framesize.bottom;
-        outputframe->framesize.left = \
-        vdec_msg.msgdata.output_frame.framesize.left;
-        outputframe->framesize.right = \
-        vdec_msg.msgdata.output_frame.framesize.right;
-        outputframe->framesize.top = \
-        vdec_msg.msgdata.output_frame.framesize.top;
-        outputframe->framesize = vdec_msg.msgdata.output_frame.framesize;
-        outputframe->len = vdec_msg.msgdata.output_frame.len;
-        outputframe->time_stamp = vdec_msg.msgdata.output_frame.time_stamp;
-        queueitem.clientdata = (void *)outputframe;
-        break;
-      default:
-        GST_ERROR("In Default of get next message %d",vdec_msg.msgcode);
-        queueitem.cmd = vdec_msg.msgcode;
-        queueitem.status = vdec_msg.status_code;
-        queueitem.clientdata = NULL;
-        break;
-      }
-      result = queue_post_cmdq (&decode_context->queue_context,&queueitem);
-      while (result == 0)
-      {
-         result = queue_post_cmdq (&decode_context->queue_context,
-                 &queueitem);
-      }
-
-      if (result == -1)
-      {
-        GST_ERROR(" FATAL ERROR WITH Queue");
-      }
-    }
-    if (vdec_msg.msgcode == VDEC_MSG_RESP_STOP_DONE)
-    {
-      /*Thread can exit at this point*/
-      GST_LOG("  --------------  async_thread is going to close --------------");
-      return NULL;
-    }
-  }
-}
-
 
 /* initialize the qcvideodec's class */
 static void
