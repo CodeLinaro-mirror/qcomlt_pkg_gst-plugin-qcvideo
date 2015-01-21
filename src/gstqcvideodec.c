@@ -556,7 +556,7 @@ static gboolean gst_qcvideodec_set_buffers (Gstqcvideodec * decoder)
 
   /*Push output Buffers*/
   i = 0;
-  while (i < dec->output_buffer.mincount)
+  while (i < dec->output_buffer.actualcount)
   {
     fillbuffer.buffer.buffer_len =
                                dec->ptr_outputbuffer [i].buffer_len;
@@ -1142,7 +1142,7 @@ int allocate_reconfig_buff(Gstqcvideodec *dec)
      return -1;
    }
   i = 0;
-  while (i < decode_context->output_buffer.mincount)
+  while (i < decode_context->output_buffer.actualcount)
   {
     fillbuffer.buffer.buffer_len =
                                decode_context->ptr_outputbuffer [i].buffer_len;
