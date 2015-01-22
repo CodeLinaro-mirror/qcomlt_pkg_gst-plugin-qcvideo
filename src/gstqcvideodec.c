@@ -144,6 +144,7 @@ static GstFlowReturn gst_qcvideodec_decode_buffer(Gstqcvideodec *decode_context,
 static int ion_allocate_buffer (enum vdec_buffer buffer_dir,Gstqcvideodec *decoder_cxt);
 int free_buffer ( enum vdec_buffer buffer_dir,Gstqcvideodec *decoder_context);
 static gboolean gst_qcvideodec_set_output_buffers (Gstqcvideodec * decoder);
+int vdec_alloc_h264_mv(Gstqcvideodec *decoder_cxt);
 
 int reconfig =0;
 static struct vdec_bufferpayload *temp_input_buffer = NULL;
@@ -480,6 +481,8 @@ static gboolean gst_qcvideodec_set_format (GstVideoDecoder * decoder,GstVideoCod
     GST_ERROR("\n Error in output Buffer allocation");
     return FALSE;
   }
+  if(dec->decoder_format == VDEC_CODECTYPE_H264)
+     vdec_alloc_h264_mv(dec);
   /* Create the output state */
   dec->output_state = gst_video_decoder_set_output_state (decoder, fmt,Vinfo->width,Vinfo->height,dec->input_state);
   gst_video_decoder_negotiate (GST_VIDEO_DECODER (dec));
@@ -1148,7 +1151,9 @@ int allocate_reconfig_buff(Gstqcvideodec *dec)
               decode_context->output_buffer.buf_poolid,\
               decode_context->output_buffer.meta_buffer_size);
 
-   vdec_alloc_h264_mv(decode_context);
+   if(decode_context->decoder_format == VDEC_CODECTYPE_H264)
+     vdec_alloc_h264_mv(decode_context);
+
    if ((ion_allocate_buffer(VDEC_BUFFER_TYPE_OUTPUT,
                       decode_context)== -1))
    {
