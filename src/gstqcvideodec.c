@@ -135,7 +135,7 @@ static GstFlowReturn gst_qcvideodec_handle_frame (GstVideoDecoder * decoder,GstV
 static GstFlowReturn gst_qcvideodec_finish (GstVideoDecoder * decoder);
 //static GstFlowReturn gst_qcvideodec_parse(GstVideoDecoder *decoder,GstVideoCodecFrame *frame,GstAdapter *adapter,gboolean at_eos);
 static gboolean gst_qcvideodec_create_buf_pool(Gstqcvideodec * decoder);
-
+static GstVideoCodecFrame *gst_qc_video_dec_get_oldest_frame (GstVideoDecoder * decoder);
 
 static void* video_thread (void *);
 static void* async_thread (void *);
@@ -1202,6 +1202,35 @@ int allocate_reconfig_buff(Gstqcvideodec *dec)
 
   return 1;
 }
+//Reference from gstreamer/gst-plugins-good/tree/sys/v4l2/gstv4l2videodec.c
+static GstVideoCodecFrame *
+gst_qc_video_dec_get_oldest_frame (GstVideoDecoder * decoder)
+{
+  GstVideoCodecFrame *frame = NULL;
+  GList *frames, *l;
+  gint count = 0;
+
+  frames = gst_video_decoder_get_frames (decoder);
+
+  for (l = frames; l != NULL; l = l->next) {
+    GstVideoCodecFrame *f = l->data;
+
+    if (!frame || frame->pts > f->pts)
+      frame = f;
+
+    count++;
+  }
+
+  if (frame) {
+    GST_INFO("Oldest frame is %d %" GST_TIME_FORMAT " and %d frames left",
+        frame->system_frame_number, GST_TIME_ARGS (frame->pts), count - 1);
+    gst_video_codec_frame_ref (frame);
+  }
+
+  g_list_free_full (frames, (GDestroyNotify) gst_video_codec_frame_unref);
+
+  return frame;
+}
 
 static void* video_thread (void *context)
 {
@@ -1308,8 +1337,8 @@ static void* video_thread (void *context)
            sem_post (&decode_context->sem_synchronize);
       //     break;
          }
-
-          g_frame = gst_video_decoder_get_frame(GST_VIDEO_DECODER(decode_context),frm_count);
+          g_frame =  gst_qc_video_dec_get_oldest_frame(GST_VIDEO_DECODER(decode_context));
+         // g_frame = gst_video_decoder_get_frame(GST_VIDEO_DECODER(decode_context),frm_count);
           GST_DEBUG("\n VDEC_MSG_RESP_OUTPUT_BUFFER_DONE  for the buffer index : %d and len : %d\n",frm_count,outputbuffer->len);
           if(g_frame != NULL)
           {
