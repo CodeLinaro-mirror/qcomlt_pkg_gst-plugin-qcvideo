@@ -596,7 +596,7 @@ gst_qcvideodec_handle_frame (GstVideoDecoder * decoder_cxt,
   GstFlowReturn res;
   Gstqcvideodec *dec = GST_QCVIDEODEC (decoder_cxt);
   GST_VIDEO_DECODER_STREAM_UNLOCK (decoder_cxt);
-  GST_DEBUG ("gst_qcvideodec_handle_frame Enter with frame number : %d, TS: %"
+  GST_DEBUG ("Enter with frame number : %d, TS: %"
       GST_TIME_FORMAT ", system_frame_number: %d, distance: %d, count: %d",
       frame->system_frame_number, GST_TIME_ARGS (frame->pts),
       frame->system_frame_number, frame->distance_from_sync, frame->ref_count);
@@ -1309,6 +1309,11 @@ video_thread (void *context)
           GST_DEBUG
               ("VDEC_MSG_RESP_OUTPUT_BUFFER_DONE  for the buffer index : %d and len : %d",
               frm_count, outputbuffer->len);
+          GST_DEBUG ("Frame number : %d, TS: %"
+              GST_TIME_FORMAT ", system_frame_number: %d",
+              g_frame->system_frame_number, GST_TIME_ARGS (g_frame->pts),
+              g_frame->system_frame_number);
+
           if (g_frame != NULL) {
 /*            ret = gst_video_decoder_allocate_output_frame(GST_VIDEO_DECODER(decode_context),g_frame);
             if (ret == GST_FLOW_OK && gst_buffer_map (g_frame->output_buffer, &map, GST_MAP_WRITE))
