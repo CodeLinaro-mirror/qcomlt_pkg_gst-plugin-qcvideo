@@ -72,44 +72,50 @@ G_DEFINE_TYPE (Gstqcvideobufpool, gst_qcvideobufpool, GST_TYPE_BUFFER_POOL);
 
 /* GObject vmethod implementations */
 
-static void qc_video_buffer_pool_free(GstBufferPool * bpool, GstBuffer * buffer)
+static void
+qc_video_buffer_pool_free (GstBufferPool * bpool, GstBuffer * buffer)
 {
-  gst_buffer_unref(buffer);
+  gst_buffer_unref (buffer);
 }
 
-static void qc_video_buffer_reset_buffer(GstBufferPool * bpool, GstBuffer * buffer)
+static void
+qc_video_buffer_reset_buffer (GstBufferPool * bpool, GstBuffer * buffer)
 {
-  gst_buffer_remove_memory(buffer,-1);
+  gst_buffer_remove_memory (buffer, -1);
   GST_BUFFER_FLAG_UNSET (buffer, GST_BUFFER_FLAG_TAG_MEMORY);
 }
 
-GstFlowReturn qc_video_buffer_pool_alloc_buffer(GstBufferPool * bpool, \
-                                                GstBuffer **buffer, GstBufferPoolAcquireParams * params)
+GstFlowReturn
+qc_video_buffer_pool_alloc_buffer (GstBufferPool * bpool,
+    GstBuffer ** buffer, GstBufferPoolAcquireParams * params)
 {
-  GstBuffer *newbuf       = NULL;
-  gint chroma_offset      = 0;
-  gint chroma_alignment   = 0;
-  Gstqcvideobufpool *pool = GST_QCVIDEOBUFPOOL(bpool);
+  GstBuffer *newbuf = NULL;
+  gint chroma_offset = 0;
+  gint chroma_alignment = 0;
+  Gstqcvideobufpool *pool = GST_QCVIDEOBUFPOOL (bpool);
 
-  chroma_alignment = GST_ROUND_UP_128(pool->info.width) * GST_ROUND_UP_32(pool->info.height);
-  chroma_offset    = GST_ROUND_UP_N(chroma_alignment, 8192);
+  chroma_alignment =
+      GST_ROUND_UP_128 (pool->info.width) * GST_ROUND_UP_32 (pool->info.height);
+  chroma_offset = GST_ROUND_UP_N (chroma_alignment, 8192);
   pool->info.offset[CHROMA_PLANE] = chroma_offset;
   newbuf = gst_buffer_new ();
   gst_buffer_add_video_meta_full (newbuf, GST_VIDEO_BUFFER_FLAG_INTERLACED,
-                             GST_VIDEO_INFO_FORMAT (&pool->info),
-                             GST_VIDEO_INFO_WIDTH (&pool->info),
-                             GST_VIDEO_INFO_HEIGHT (&pool->info),
-                             GST_VIDEO_INFO_N_PLANES (&pool->info), pool->info.offset, pool->info.stride);
- *buffer = newbuf;
- GST_DEBUG("\n  pool_alloc_buffer : %p\n",newbuf);
- return GST_FLOW_OK;
+      GST_VIDEO_INFO_FORMAT (&pool->info),
+      GST_VIDEO_INFO_WIDTH (&pool->info),
+      GST_VIDEO_INFO_HEIGHT (&pool->info),
+      GST_VIDEO_INFO_N_PLANES (&pool->info), pool->info.offset,
+      pool->info.stride);
+  *buffer = newbuf;
+  GST_DEBUG ("\n  pool_alloc_buffer : %p\n", newbuf);
+  return GST_FLOW_OK;
 }
 
-gboolean qc_video_buffer_pool_set_config(GstBufferPool * bpool, GstStructure *config)
+gboolean
+qc_video_buffer_pool_set_config (GstBufferPool * bpool, GstStructure * config)
 {
-   GstAllocator *allocator=NULL;
+  GstAllocator *allocator = NULL;
 
-   Gstqcvideobufpool *pool = GST_QCVIDEOBUFPOOL(bpool);
+  Gstqcvideobufpool *pool = GST_QCVIDEOBUFPOOL (bpool);
   /* check pool configuration min/max etc .. here */
   allocator = gst_dmabuf_allocator_new ();
 
@@ -118,16 +124,16 @@ gboolean qc_video_buffer_pool_set_config(GstBufferPool * bpool, GstStructure *co
   if ((pool->allocator = allocator))
     gst_object_ref (allocator);
 
- return GST_BUFFER_POOL_CLASS (parent_class)->set_config (bpool, config);
+  return GST_BUFFER_POOL_CLASS (parent_class)->set_config (bpool, config);
 }
 
 static void
-gst_qc_video_buffer_pool_finalize(GObject * object)
+gst_qc_video_buffer_pool_finalize (GObject * object)
 {
-  Gstqcvideobufpool *pool = GST_QC_VIDEO_BUFFER_POOL_CAST(object);
+  Gstqcvideobufpool *pool = GST_QC_VIDEO_BUFFER_POOL_CAST (object);
 
   GST_LOG_OBJECT (pool, "finalize video buffer pool %p", pool);
-  GST_DEBUG("\n  gst_qc_video_buffer_pool_finalize \n");
+  GST_DEBUG ("\n  gst_qc_video_buffer_pool_finalize \n");
   if (pool->allocator)
     gst_object_unref (pool->allocator);
   G_OBJECT_CLASS (gst_qcvideobufpool_parent_class)->finalize (object);
@@ -137,7 +143,7 @@ gst_qc_video_buffer_pool_finalize(GObject * object)
 static void
 gst_qcvideobufpool_class_init (GstqcvideobufpoolClass * klass)
 {
-  GObjectClass *gobject_class= (GObjectClass *) klass;
+  GObjectClass *gobject_class = (GObjectClass *) klass;
   GstBufferPoolClass *gstbufferpool_class = (GstBufferPoolClass *) klass;
 
   gobject_class->finalize = gst_qc_video_buffer_pool_finalize;
@@ -145,8 +151,8 @@ gst_qcvideobufpool_class_init (GstqcvideobufpoolClass * klass)
   gstbufferpool_class->alloc_buffer = qc_video_buffer_pool_alloc_buffer;
   gstbufferpool_class->reset_buffer = qc_video_buffer_reset_buffer;
   gstbufferpool_class->free_buffer = qc_video_buffer_pool_free;
-  GST_DEBUG("\n gst_qcvideobufpool_class_init function \n");
-  
+  GST_DEBUG ("\n gst_qcvideobufpool_class_init function \n");
+
 }
 
 /* initialize the new element
@@ -158,7 +164,7 @@ gst_qcvideobufpool_class_init (GstqcvideobufpoolClass * klass)
 static void
 gst_qcvideobufpool_init (Gstqcvideobufpool * pool)
 {
-  GST_DEBUG("\n gst_qcvideobufpool_init function\n");
+  GST_DEBUG ("\n gst_qcvideobufpool_init function\n");
 }
 
 /**
@@ -169,11 +175,11 @@ gst_qcvideobufpool_init (Gstqcvideobufpool * pool)
  *
  * Returns: (transfer floating): a new #GstBufferPool to allocate video frames
  */
-GstBufferPool *gst_qc_video_buffer_pool_new ()
+GstBufferPool *
+gst_qc_video_buffer_pool_new ()
 {
   Gstqcvideobufpool *pool;
   pool = g_object_new (GST_TYPE_QCVIDEOBUFPOOL, NULL);
-  GST_DEBUG("\n gst_qc_video_buffer_pool_new created \n");
+  GST_DEBUG ("\n gst_qc_video_buffer_pool_new created \n");
   return GST_BUFFER_POOL_CAST (pool);
 }
-
