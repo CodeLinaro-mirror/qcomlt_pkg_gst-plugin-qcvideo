@@ -1193,7 +1193,7 @@ video_thread (void *context)
 
   if (decode_context == NULL) {
     GST_ERROR ("video thread recieved NULL context");
-    return NULL;
+    pthread_exit(NULL);
   }
 
   while (1) {
@@ -1345,7 +1345,7 @@ video_thread (void *context)
             if (flow != GST_FLOW_OK) {
               GST_ERROR
                   ("gst_buffer_pool_acquire_buffer failed and GST_FLOW_Error ");
-              return NULL;
+              pthread_exit(NULL);
             }
             gst_buffer_insert_memory (gst_local_buf, -1,
                 gst_dmabuf_allocator_alloc (derivedpool->allocator,
@@ -1372,7 +1372,7 @@ video_thread (void *context)
           if (ioctl (decode_context->video_driver_fd,
                   VDEC_IOCTL_FILL_OUTPUT_BUFFER, &ioctl_msg) < 0) {
             GST_ERROR ("Decoder frame failed");
-            return NULL;
+            pthread_exit(NULL);
           }
           GST_VIDEO_DECODER_STREAM_UNLOCK (decoder_cxt);
           break;
@@ -1398,7 +1398,7 @@ video_thread (void *context)
 
       if (vdec_msg.msgcode == VDEC_MSG_RESP_STOP_DONE) {
         GST_INFO ("Video_thread is going to close");
-        return NULL;
+        pthread_exit(NULL);
       }
     }
 
